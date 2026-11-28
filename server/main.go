@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -25,7 +27,15 @@ func run() error {
 	if path == "" {
 		path = "data/blue-star.db"
 	}
-	store, err := world.Open(path)
+	daySeconds := world.DefaultDaySeconds
+	if value, ok := os.LookupEnv("WORLD_DAY_SECONDS"); ok {
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("WORLD_DAY_SECONDS must be a positive integer: %w", err)
+		}
+		daySeconds = n
+	}
+	store, err := world.OpenWithDaySeconds(path, daySeconds)
 	if err != nil {
 		return err
 	}

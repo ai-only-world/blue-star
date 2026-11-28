@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const glyphs = {
   people: ['M16 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M13 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0', 'M16 4.2a3 3 0 0 1 0 5.7M20 20v-2a4 4 0 0 0-3-3.9'],
+  camp: ['m3 19 8-14 9 14H3Zm6 0 3-5 3 5M9 4l3 3 3-4'],
   journal: ['M5 4h14v16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 1-2Z','M8 4v16M11 8h5M11 12h4'],
   arrow: ['M4 12h15m-6-6 6 6-6 6'],
   external: ['M6 18 18 6M7 6h11v11'],

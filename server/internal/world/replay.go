@@ -8,8 +8,9 @@ import (
 	"sort"
 )
 
-// FirstEncounterClip includes the exact scene immediately before the first
-// event. Applying its ordered events once reconstructs the recorded scene.
+// FirstEncounterClip restores resident and item positions before the first
+// event, plus the ordered record of actions. Its initial scene omits survival
+// because historical bodies, resource patches and camps were not recorded.
 type FirstEncounterClip struct {
 	Initial          Snapshot `json:"initial"`
 	Events           []Event  `json:"events"`

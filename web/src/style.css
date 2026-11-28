@@ -138,6 +138,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .filter { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:13px 0; font-size:12px; color:#d4ddcc; }
 .filter select { background:#26382b; border:1px solid var(--line); border-radius:3px; padding:5px 8px; color:#f1ead9; max-width:62%; }
 .journal-list { margin:0; padding:0; list-style:none; }
+.journal-pages { margin:5px 0 12px; border-top:1px solid var(--line); padding:14px 0 2px; }
+.journal-pages p { margin:0 0 8px; color:#d4ddcc; font-size:13px; }
+.journal-pages button { width:100%; min-height:42px; border:1px solid var(--line); border-radius:3px; color:var(--amber); font-size:13px; }
+.journal-pages button:enabled:hover { background:#e5c17c12; }
+.journal-pages button:disabled { color:#bdc6b8; }
 .journal-list li { padding:13px 0; border-top:1px solid var(--line); }
 .entry-meta { display:flex; justify-content:space-between; align-items:center; color:#bac5b4; font-size:11px; }
 .journal-list li p { font-size:14px; margin:7px 0 4px; line-height:1.7; overflow-wrap:anywhere; }
@@ -202,4 +207,71 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 @media (orientation:landscape) and (max-height:430px) {
   .observatory { min-height:290px; }
+}
+
+/* A field ledger beside the scene. The numeric columns stay aligned as the
+   simulation changes, including when the mobile sheet is already open. */
+.clock-hour { font-size:.92em; letter-spacing:.04em; color:#f6dfae; margin-left:3px; }
+.scene-caption .scene-description { overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+.body-meters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:13px; margin:8px 0 6px; font-size:11px; }
+.body-meters > div { display:grid; grid-template-columns:1fr auto; align-items:baseline; column-gap:4px; position:relative; padding-bottom:7px; }
+.body-meters dt { color:#d8dfcd; }
+.body-meters dd { margin:0; font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums; }
+.meter-track { display:block; position:absolute; bottom:0; left:0; right:0; height:3px; border-radius:3px; overflow:hidden; background:#9bab8d36; }
+.meter-track i { display:block; height:100%; background:#acc5a0; border-radius:inherit; }
+.meter-track i.depleted { background:#f0b98a; }
+.scene-caption .body-meters { max-width:245px; min-width:185px; margin-top:8px; }
+.scene-caption .body-meters dt { color:var(--ivory); }
+.scene-caption .meter-track { background:#0d1c14a6; }
+.archive { width:min(414px,calc(100vw - 24px)); }
+.drawer-tabs { justify-content:space-between; gap:6px; }
+.drawer-tabs button { font-size:12px; }
+.site-folio, .resident-folio { padding:4px 0 11px; border-bottom:1px solid var(--line); }
+.site-folio .drawer-row, .resident-folio .drawer-row { border:0; padding:12px 0 7px; }
+.site-resources { display:flex; gap:5px 10px; flex-wrap:wrap; color:#dbc9a1; font-size:11px; line-height:1.65; margin-left:44px; }
+.site-camp { display:flex; align-items:center; gap:6px; margin:5px 0 0 44px; color:#c4d3b9; font-size:12px; line-height:1.6; }
+.site-camp .hud-icon { width:14px; height:14px; }
+.resident-folio .body-meters, .folio-pack { margin-left:44px; }
+.folio-pack { display:flex; align-items:flex-start; gap:7px; margin-top:12px; color:#cbd7c3; font-size:12px; line-height:1.55; overflow-wrap:anywhere; }
+.folio-pack .hud-icon { width:14px; height:14px; margin-top:2px; }
+.ledger-group { margin:22px 0 30px; }
+.ledger-heading { display:flex; align-items:center; gap:8px; margin:0 0 6px; color:#e5cf9e; font-size:12px; font-weight:650; letter-spacing:.08em; }
+.ledger-heading span, .ledger-entry h4 span { font:11px ui-monospace,monospace; color:#bfccbb; }
+.ledger-entry { border-top:1px solid var(--line); padding:14px 0 18px; }
+.ledger-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.ledger-top h3 { font:600 24px/1.3 var(--serif); overflow-wrap:anywhere; }
+.ledger-locate { display:grid; place-items:center; min-width:36px; min-height:36px; color:#ddc79f; }
+.ledger-locate .hud-icon { width:17px; height:17px; }
+.ledger-entry h4 { margin:13px 0 5px; font-size:12px; font-weight:600; color:#d3dfcc; }
+.ledger-note { margin:6px 0; font-size:13px; color:#c1cebb; line-height:1.65; }
+.camp-progress { display:flex; gap:10px; align-items:center; font-size:12px; color:#c6d4be; margin:7px 0; }
+.camp-progress meter { width:66px; height:6px; border:0; border-radius:3px; background:#344838; }
+.camp-progress meter::-webkit-meter-bar { height:6px; background:#344838; border:0; }
+.camp-progress meter::-webkit-meter-optimum-value { background:#b9cda3; }
+.camp-progress small { font:11px ui-monospace,monospace; }
+.stock-list { list-style:none; display:flex; flex-wrap:wrap; gap:1px 14px; margin:0; padding:0; }
+.stock-list li { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:#e1e7d7; }
+.stock-list b { font:13px ui-monospace,monospace; color:#e6ca98; }
+.ledger-history { border-left:2px solid #536547; padding-left:9px; margin-top:13px; font-size:12px; }
+.ledger-history summary { color:#dbd3b9; cursor:pointer; padding-block:4px; }
+.ledger-history li { padding:5px 0; }
+.ledger-history small, .pact small { font-size:11px; color:#c9d0bd; }
+.ledger-history p { margin:4px 0 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.member-list { display:flex; gap:0 12px; flex-wrap:wrap; }
+.member-list button { color:var(--amber); font-size:13px; padding:6px 0; overflow-wrap:anywhere; text-align:left; }
+.pact { border-left:2px solid #c3a676; background:#cab7820c; padding:10px 13px; margin:8px 0; }
+.pact blockquote { font:500 18px/1.6 var(--serif); margin:7px 0; overflow-wrap:anywhere; }
+.pact small { display:block; overflow-wrap:anywhere; }
+.pact.withdrawn { border-color:#63705f; }
+.pact small b { font-weight:500; margin-left:7px; color:#d2b8a0; }
+.event-category { border-top:1px solid var(--line); padding-top:7px; }
+@media(max-width:680px) {
+  .archive { width:100%; }
+  .scene-caption .body-meters { width:180px; gap:10px; }
+}
+@media(max-width:350px) {
+  .header-nav button { min-width:32px; width:32px; }
+  .header-nav { gap:0; }
+  .mast { padding-inline:11px; }
+  .transport { gap:8px; padding-inline:10px; }
 }

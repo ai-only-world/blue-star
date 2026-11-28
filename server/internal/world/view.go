@@ -5,16 +5,17 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 )
 
-const eventSelect = `SELECT e.id,e.kind,e.actor_id,r.name,e.location_id,e.text,e.at,e.target,e.item_name
-	FROM events e JOIN residents r ON r.id=e.actor_id`
+const eventSelect = `SELECT e.id,e.kind,e.actor_id,r.name,e.location_id,e.text,e.at,e.target,e.item_name,COALESCE(details.day,0)
+	FROM events e JOIN residents r ON r.id=e.actor_id LEFT JOIN survival_events details ON details.event_id=e.id`
 
 type scanner interface{ Scan(...any) error }
 
 func scanEvent(row scanner) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Type, &e.ActorID, &e.ActorName, &e.LocationID, &e.Text, &e.At, &e.Target, &e.ItemName)
+	err := row.Scan(&e.ID, &e.Type, &e.ActorID, &e.ActorName, &e.LocationID, &e.Text, &e.At, &e.Target, &e.ItemName, &e.Day)
 	return e, err
 }
 
@@ -98,7 +99,8 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 		snapshot.Cursor = snapshot.Events[0].ID
 		slices.Reverse(snapshot.Events)
 	}
-	return snapshot, nil
+	snapshot.Survival, err = s.survivalView(ctx, tx, nil, s.clockAt(s.now()), snapshot.Cursor)
+	return snapshot, err
 }
 
 func (s *Store) Events(ctx context.Context, after int64) (Page, error) {
@@ -110,20 +112,48 @@ func (s *Store) Events(ctx context.Context, after int64) (Page, error) {
 	return readPage(ctx, tx, after, "")
 }
 
-func (s *Store) ResidentEvents(ctx context.Context, id string) (Page, error) {
+// EventHistory reads backward over the primary key or the (actor_id,id) index.
+// With no upper bound the actor's recent page retains its newest-event cursor.
+func (s *Store) EventHistory(ctx context.Context, actorID string, before *int64) (Page, error) {
+	var page Page
+	var predicates []string
+	var args []any
+	if actorID != "" {
+		predicates = append(predicates, "e.actor_id=?")
+		args = append(args, actorID)
+	}
+	if before != nil {
+		if *before < 0 {
+			return page, invalid("游标不能为负数。")
+		}
+		predicates = append(predicates, "e.id<?")
+		args = append(args, *before)
+		page.Cursor = *before
+	}
+	where := ""
+	if len(predicates) > 0 {
+		where = " WHERE " + strings.Join(predicates, " AND ")
+	}
 	tx, err := s.reader.BeginTx(ctx, nil)
 	if err != nil {
-		return Page{}, err
+		return page, err
 	}
 	defer tx.Rollback()
-	events, err := queryEvents(ctx, tx, " WHERE e.actor_id=? ORDER BY e.id DESC LIMIT 50", id)
+	events, err := queryEvents(ctx, tx, where+" ORDER BY e.id DESC LIMIT 51", args...)
 	if err != nil {
-		return Page{}, err
+		return page, err
 	}
-	page := Page{Events: events}
+	if len(events) > 50 {
+		events = events[:50]
+		page.HasMore = true
+	}
+	slices.Reverse(events)
+	page.Events = events
 	if len(events) > 0 {
 		page.Cursor = events[0].ID
-		slices.Reverse(events)
+		if before == nil {
+			page.Cursor = events[len(events)-1].ID
+		}
 	}
 	return page, nil
 }
@@ -174,5 +204,14 @@ func (s *Store) Observe(ctx context.Context, token string, after int64) (Observa
 		return o, err
 	}
 	o.Heard, o.Cursor, o.HasMore = page.Events, page.Cursor, page.HasMore
-	return o, nil
+	// The heard cursor may stop at the first page while the scene and
+	// survival state already describe the latest committed world revision.
+	revision := page.Cursor
+	if page.HasMore {
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(id),0) FROM events").Scan(&revision); err != nil {
+			return o, err
+		}
+	}
+	o.Survival, err = s.survivalView(ctx, tx, &o.Self, s.clockAt(s.now()), revision)
+	return o, err
 }

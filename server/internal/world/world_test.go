@@ -167,13 +167,19 @@ func TestPublicEventPages(t *testing.T) {
 	ctx := context.Background()
 	s := openWorld(t, filepath.Join(t.TempDir(), "world.db"))
 	defer s.Close()
-	join(t, s, alder, "桤木")
+	speaker := join(t, s, alder, "桤木")
+	join(t, s, birch, "白桦")
+	act(t, s, birch, Action{RequestID: "meet", Type: "move", Target: speaker.LocationID})
 	snap, err := s.Snapshot(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 103; i++ {
 		act(t, s, alder, Action{RequestID: fmt.Sprintf("speech-%d", i), Type: "say", Text: fmt.Sprintf("第%d次", i)})
+	}
+	heard := observe(t, s, birch, snap.Cursor)
+	if !heard.HasMore || heard.Cursor != snap.Cursor+100 || heard.Survival.Cursor != snap.Cursor+103 {
+		t.Fatalf("paged speech cursor %d must be independent of current survival revision %d", heard.Cursor, heard.Survival.Cursor)
 	}
 	cursor := snap.Cursor
 	for _, n := range []int{100, 3, 0} {

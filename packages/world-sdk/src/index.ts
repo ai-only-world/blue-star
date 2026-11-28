@@ -1,3 +1,6 @@
+import type { Survival, SurvivalIntent } from './survival.ts'
+export type * from './survival.ts'
+
 export interface Location {
   id: string
   name: string
@@ -23,9 +26,11 @@ export type WorldItem = Item & (
   | { owner_id: string; location_id?: never }
 )
 
-export type Action =
-  | { type: 'move' | 'take' | 'drop'; target: string; request_id: string }
-  | { type: 'say'; text: string; request_id: string }
+export type Action = { request_id: string } & (
+  | { type: 'move' | 'take' | 'drop'; target: string }
+  | { type: 'say'; text: string }
+  | SurvivalIntent
+)
 
 export interface WorldEvent {
   id: number
@@ -37,6 +42,7 @@ export interface WorldEvent {
   text: string
   target?: string
   item_name?: string
+  day?: number
 }
 
 export interface Snapshot {
@@ -45,6 +51,12 @@ export interface Snapshot {
   items: WorldItem[]
   events: WorldEvent[]
   cursor: number
+  /** Absent from position/item-only historical frames. */
+  survival?: Survival
+}
+
+export interface LiveSnapshot extends Snapshot {
+  survival: Survival
 }
 
 export interface EventPage {
@@ -70,6 +82,8 @@ export interface Observation {
   heard: WorldEvent[]
   cursor: number
   has_more: boolean
+  /** Personal and local information, plus the resident's own tribe. */
+  survival: Survival
 }
 
 export class WorldAPIError extends Error {
@@ -94,7 +108,7 @@ export function createResidentToken(): string {
 export function createWorldClient(baseURL = '', transport: typeof fetch = fetch) {
   const base = baseURL.replace(/\/+$/, '')
 
-  async function request<T>(path: string, signal?: AbortSignal, method = 'GET', token?: string, body?: unknown): Promise<T> {
+  async function send(path: string, signal?: AbortSignal, method = 'GET', token?: string, body?: unknown) {
     const headers: Record<string, string> = {}
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     if (token !== undefined) headers.Authorization = 'Bearer ' + token
@@ -108,14 +122,44 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
       throw new WorldAPIError(response.status, detail?.error?.code ?? 'http_error',
         detail?.error?.message ?? ('HTTP ' + response.status))
     }
-    return response.json() as Promise<T>
+    return response
+  }
+
+  async function request<T>(path: string, signal?: AbortSignal, method = 'GET', token?: string, body?: unknown): Promise<T> {
+    return (await send(path, signal, method, token, body)).json() as Promise<T>
+  }
+
+  const snapshot = (signal?: AbortSignal) => request<LiveSnapshot>('world', signal)
+  const events = (after: number, signal?: AbortSignal) => request<EventPage>('events?after=' + after, signal)
+  async function survivalSince(after: number, tick: number, signal?: AbortSignal): Promise<Survival | null> {
+    const response = await send('survival?after=' + after + '&tick=' + tick, signal)
+    return response.status === 204 ? null : response.json()
   }
 
   return {
-    snapshot: (signal?: AbortSignal) => request<Snapshot>('world', signal),
-    events: (after: number, signal?: AbortSignal) => request<EventPage>('events?after=' + after, signal),
+    snapshot, events, survivalSince,
+    survival: (signal?: AbortSignal) => request<Survival>('survival', signal),
+    /** Consistent current scene. An idle world returns the previous object by reference. */
+    async updateWorld(previous: LiveSnapshot, signal?: AbortSignal): Promise<LiveSnapshot> {
+      const next = await survivalSince(previous.cursor, previous.survival.clock.tick, signal)
+      if (!next) return previous
+      if (next.cursor < previous.cursor || next.clock.tick < previous.survival.clock.tick ||
+        next.cursor - previous.cursor > 100) return snapshot(signal)
+      if (next.cursor === previous.cursor) return { ...previous, survival: next }
+
+      // Another action may commit between these two reads. Leave such actions
+      // for the next update, when their corresponding survival state is known.
+      const page = await events(previous.cursor, signal)
+      const throughCheckpoint = page.events.filter(event => event.id <= next.cursor)
+      if (throughCheckpoint.at(-1)?.id !== next.cursor) return snapshot(signal)
+      return { ...applyEvents(previous, throughCheckpoint, next.cursor), survival: next }
+    },
     residentEvents: (id: string, signal?: AbortSignal) =>
       request<EventPage>('events?actor_id=' + encodeURIComponent(id), signal),
+    olderEvents: (before: number, actorId?: string, signal?: AbortSignal) => {
+      const filter = actorId ? '&actor_id=' + encodeURIComponent(actorId) : ''
+      return request<EventPage>('events?before=' + before + filter, signal)
+    },
     firstEncounter: (signal?: AbortSignal) => request<Encounter | null>('replays/first-encounter', signal),
     resident(token: string) {
       if (!/^[0-9a-f]{64}$/.test(token)) throw new TypeError('Expected a 32-byte lowercase hexadecimal resident token.')
@@ -129,11 +173,14 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
   }
 }
 
-/** Apply one ordered page to the snapshot whose cursor was used for the request. */
+/** Reconstruct positions, physical items and history. New events invalidate
+ * the old survival checkpoint. Use updateWorld() for current ecology/society. */
 export function applyEvents(snapshot: Snapshot, events: readonly WorldEvent[], cursor?: number): Snapshot {
   const later = events.filter(event => event.id > snapshot.cursor)
   if (!later.length) {
-    return cursor !== undefined && cursor > snapshot.cursor ? { ...snapshot, cursor } : snapshot
+    if (cursor === undefined || cursor <= snapshot.cursor) return snapshot
+    const { survival: _oldCheckpoint, ...scene } = snapshot
+    return { ...scene, cursor }
   }
   const residents = new Map(snapshot.residents.map(resident => [resident.id, resident]))
   const items = new Map(snapshot.items.map(item => [item.id, item]))

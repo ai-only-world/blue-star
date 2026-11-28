@@ -1,20 +1,19 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { applyEvents, createWorldClient, type Encounter, type Snapshot, type WorldEvent } from '@blue-star/world-sdk'
+import { createWorldClient, type Encounter, type LiveSnapshot, type WorldEvent } from '@blue-star/world-sdk'
 import { showingTime, usePlayback } from './playback'
 export type { Location, Resident, WorldItem, WorldEvent, EventPage, Snapshot } from '@blue-star/world-sdk'
 
 export const client = createWorldClient(import.meta.env.VITE_API_BASE_URL ?? '')
 
 export function useObservatory() {
-  const live = shallowRef<Snapshot | null>(null)
-  const shown = shallowRef<Snapshot | null>(null)
+  const live = shallowRef<LiveSnapshot | null>(null)
   const liveEvent = shallowRef<WorldEvent | null>(null)
   const status = ref<'loading' | 'ready' | 'offline'>('loading')
   const replayStatus = ref<'loading' | 'ready' | 'empty' | 'error'>('loading')
   const available = shallowRef<Encounter | null>(null)
   const replay = usePlayback()
   const mode = computed(() => replay.clip.value ? 'replay' as const : 'live' as const)
-  const world = computed(() => replay.world.value ?? shown.value)
+  const world = computed(() => replay.world.value ?? live.value)
   const event = computed(() => mode.value === 'replay' ? replay.event.value : liveEvent.value)
   const transition = computed(() => mode.value === 'replay' ? replay.transition.value : liveEvent.value !== null)
   let polling: AbortController | undefined
@@ -23,37 +22,21 @@ export function useObservatory() {
   let timer: number | undefined
   let showTimer: number | undefined
   let lastSnapshotAt = 0
-  let pending: WorldEvent[] = []
 
   function snapToLive() {
     window.clearTimeout(showTimer)
     showTimer = undefined
-    pending = []
     liveEvent.value = null
-    shown.value = live.value
   }
 
-  function showNext() {
-    showTimer = undefined
-    const next = pending.shift()
-    if (!next || !shown.value) {
-      snapToLive()
-      return
-    }
-    shown.value = applyEvents(shown.value, [next])
-    liveEvent.value = next
-    showTimer = window.setTimeout(showNext, showingTime(next))
-  }
-
-  // A short burst of actions can be watched in sequence. After a long absence,
-  // catch up to the authoritative snapshot instead of animating stale activity.
-  function receive(events: WorldEvent[], more: boolean) {
-    if (mode.value === 'replay' || more || pending.length + events.length > 8) {
-      snapToLive()
-      return
-    }
-    pending.push(...events)
-    if (showTimer === undefined && pending.length) showNext()
+  function highlightLatest(events: WorldEvent[]) {
+    snapToLive()
+    const latest = events.at(-1)
+    if (mode.value === 'replay' || !latest || events.length > 8) return
+    // The body, stock and membership on screen all belong to this checkpoint.
+    // Earlier actions in a burst remain available in the chronological journal.
+    liveEvent.value = latest
+    showTimer = window.setTimeout(snapToLive, showingTime(latest))
   }
 
   async function loadReplay() {
@@ -101,32 +84,27 @@ export function useObservatory() {
     const timeout = window.setTimeout(() => controller.abort(), 10000)
     let delay = 3000
     try {
-      if (!live.value || Date.now() - lastSnapshotAt > 300000) {
-        const next = await client.snapshot(controller.signal)
-        if (polling !== controller) return
-        live.value = next
+      const previous = live.value
+      const full = !previous || Date.now() - lastSnapshotAt > 300000
+      const next = full ? await client.snapshot(controller.signal) : await client.updateWorld(previous, controller.signal)
+      if (polling !== controller) return
+      const reset = previous && (next.cursor < previous.cursor || next.survival.clock.tick < previous.survival.clock.tick)
+      if (reset) {
+        replay.exit()
+        recording?.abort()
+        recording = undefined
+        recordingChanged = false
+        available.value = null
+      }
+      live.value = next
+      if (full || reset) {
         lastSnapshotAt = Date.now()
         snapToLive()
         void loadReplay()
-      } else {
-        const previous = live.value
-        const page = await client.events(previous.cursor, controller.signal)
-        if (polling !== controller) return
-        if (page.cursor < previous.cursor) {
-          replay.exit()
-          recording?.abort()
-          recording = undefined
-          recordingChanged = false
-          available.value = null
-          replayStatus.value = 'loading'
-          lastSnapshotAt = 0
-          delay = 0
-        } else if (page.events.length) {
-          live.value = applyEvents(previous, page.events, page.cursor)
-          receive(page.events, page.has_more)
-          refreshRecordingOnUpdate(page.events)
-          if (page.has_more) delay = 0
-        }
+      } else if (next.cursor > previous.cursor) {
+        const recent = next.events.filter(event => event.id > previous.cursor)
+        highlightLatest(recent)
+        refreshRecordingOnUpdate(recent)
       }
       status.value = 'ready'
     } catch {

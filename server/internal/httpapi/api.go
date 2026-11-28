@@ -51,6 +51,10 @@ func New(store *world.Store) http.Handler {
 				writeError(w, err)
 				return
 			}
+			if value == nil {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			writeJSON(w, 200, value)
 		})
 	}
@@ -60,16 +64,49 @@ func New(store *world.Store) http.Handler {
 	register("/api/world", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.Snapshot(r.Context())
 	})
+	register("/api/survival", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		if !q.Has("after") && !q.Has("tick") {
+			return store.ReadSurvival(r.Context(), nil, nil)
+		}
+		after, err := nonnegativeParam(q["after"], "after")
+		if err != nil {
+			return nil, err
+		}
+		tick, err := nonnegativeParam(q["tick"], "tick")
+		if err != nil {
+			return nil, err
+		}
+		view, err := store.ReadSurvival(r.Context(), &after, &tick)
+		if err != nil || view == nil {
+			return nil, err
+		}
+		return view, nil
+	})
 	register("/api/replays/first-encounter", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.FirstEncounter(r.Context())
 	})
 	register("/api/events", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		query := r.URL.Query()
+		var actorID string
 		if ids, ok := query["actor_id"]; ok {
 			if len(ids) != 1 || ids[0] == "" || query.Has("after") {
 				return nil, apiError{400, "invalid", "actor_id 和 after 只能指定一项，actor_id 应为单个居民 ID。"}
 			}
-			return store.ResidentEvents(r.Context(), ids[0])
+			actorID = ids[0]
+		}
+		if values, ok := query["before"]; ok {
+			if query.Has("after") {
+				return nil, apiError{400, "invalid", "before 和 after 只能指定一项。"}
+			}
+			before, err := nonnegativeParam(values, "before")
+			if err != nil {
+				return nil, err
+			}
+			return store.EventHistory(r.Context(), actorID, &before)
+		}
+		if actorID != "" {
+			return store.EventHistory(r.Context(), actorID, nil)
 		}
 		after, err := cursor(r)
 		if err != nil {
@@ -120,12 +157,16 @@ func cursor(r *http.Request) (int64, error) {
 	if !present {
 		return 0, nil
 	}
+	return nonnegativeParam(values, "after")
+}
+
+func nonnegativeParam(values []string, name string) (int64, error) {
 	if len(values) == 1 {
 		if n, err := strconv.ParseInt(values[0], 10, 64); err == nil && n >= 0 {
 			return n, nil
 		}
 	}
-	return 0, apiError{400, "invalid", "after 应为非负整数。"}
+	return 0, apiError{400, "invalid", name + " 应为单个非负整数。"}
 }
 
 func bearer(r *http.Request) (string, error) {
