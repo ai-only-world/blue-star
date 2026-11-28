@@ -1,0 +1,13 @@
+.DS_Store
+node_modules/
+dist/
+*.tsbuildinfo
+/server/blue-star
+/server/server
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example

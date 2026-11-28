@@ -1,0 +1,71 @@
+// Package world stores Blue Star's terrain, residents and observable history.
+package world
+
+type Location struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	X           int      `json:"x"`
+	Y           int      `json:"y"`
+	Exits       []string `json:"exits"`
+}
+
+type Resident struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	LocationID string `json:"location_id"`
+}
+
+type Item struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type Action struct {
+	RequestID string `json:"request_id"`
+	Type      string `json:"type"`
+	Target    string `json:"target,omitempty"`
+	Text      string `json:"text,omitempty"`
+}
+
+type Event struct {
+	ID         int64  `json:"id"`
+	Type       string `json:"type"`
+	ActorID    string `json:"actor_id"`
+	ActorName  string `json:"actor_name"`
+	LocationID string `json:"location_id"`
+	Text       string `json:"text"`
+	At         string `json:"at"`
+	Target     string `json:"target,omitempty"`
+	ItemName   string `json:"item_name,omitempty"`
+}
+
+type Page struct {
+	Events  []Event `json:"events"`
+	Cursor  int64   `json:"cursor"`
+	HasMore bool    `json:"has_more"`
+}
+
+type Snapshot struct {
+	Locations []Location `json:"locations"`
+	Residents []Resident `json:"residents"`
+	Events    []Event    `json:"events"`
+	Cursor    int64      `json:"cursor"`
+}
+
+type Observation struct {
+	Self      Resident   `json:"self"`
+	Location  Location   `json:"location"`
+	Nearby    []Resident `json:"nearby"`
+	Items     []Item     `json:"items"`
+	Inventory []Item     `json:"inventory"`
+	Heard     []Event    `json:"heard"`
+	Cursor    int64      `json:"cursor"`
+	HasMore   bool       `json:"has_more"`
+}
+
+type InputError struct{ Code, Message string }
+
+func (e *InputError) Error() string { return e.Message }
+func invalid(message string) error  { return &InputError{"invalid", message} }
+func conflict(message string) error { return &InputError{"conflict", message} }

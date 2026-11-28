@@ -1,0 +1,187 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/ai-only-world/blue-star/server/internal/world"
+)
+
+const maxBody = 8 << 10
+
+var tokenFormat = regexp.MustCompile("^[0-9a-f]{64}$")
+
+type endpoint func(http.ResponseWriter, *http.Request) (any, error)
+
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e apiError) Error() string { return e.message }
+
+func New(store *world.Store) http.Handler {
+	mux := http.NewServeMux()
+	register := func(path, method string, public bool, f endpoint) {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			if public {
+				w.Header().Set("Access-Control-Allow-Origin", "*")
+				if r.Method == http.MethodOptions {
+					w.Header().Set("Access-Control-Allow-Methods", http.MethodGet)
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+			}
+			if r.Method != method {
+				w.Header().Set("Allow", method)
+				writeError(w, apiError{405, "method", "此接口不支持该 HTTP 方法。"})
+				return
+			}
+			value, err := f(w, r)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			writeJSON(w, 200, value)
+		})
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, apiError{404, "not_found", "没有这个 API 路径。"})
+	})
+	register("/api/world", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.Snapshot(r.Context())
+	})
+	register("/api/events", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		query := r.URL.Query()
+		if ids, ok := query["actor_id"]; ok {
+			if len(ids) != 1 || ids[0] == "" || query.Has("after") {
+				return nil, apiError{400, "invalid", "actor_id 和 after 只能指定一项，actor_id 应为单个居民 ID。"}
+			}
+			return store.ResidentEvents(r.Context(), ids[0])
+		}
+		after, err := cursor(r)
+		if err != nil {
+			return nil, err
+		}
+		return store.Events(r.Context(), after)
+	})
+	register("/api/resident", http.MethodPut, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		token, err := bearer(r)
+		if err != nil {
+			return nil, err
+		}
+		var input struct {
+			Name string `json:"name"`
+		}
+		if err := readJSON(w, r, &input); err != nil {
+			return nil, err
+		}
+		return store.Join(r.Context(), token, input.Name)
+	})
+	register("/api/observe", http.MethodGet, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		token, err := bearer(r)
+		if err != nil {
+			return nil, err
+		}
+		after, err := cursor(r)
+		if err != nil {
+			return nil, err
+		}
+		return store.Observe(r.Context(), token, after)
+	})
+	register("/api/actions", http.MethodPost, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		token, err := bearer(r)
+		if err != nil {
+			return nil, err
+		}
+		var action world.Action
+		if err := readJSON(w, r, &action); err != nil {
+			return nil, err
+		}
+		return store.Act(r.Context(), token, action)
+	})
+	return mux
+}
+
+func cursor(r *http.Request) (int64, error) {
+	values, present := r.URL.Query()["after"]
+	if !present {
+		return 0, nil
+	}
+	if len(values) == 1 {
+		if n, err := strconv.ParseInt(values[0], 10, 64); err == nil && n >= 0 {
+			return n, nil
+		}
+	}
+	return 0, apiError{400, "invalid", "after 应为非负整数。"}
+}
+
+func bearer(r *http.Request) (string, error) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || !tokenFormat.MatchString(token) {
+		return "", apiError{401, "unauthorized", "请提供由 64 个小写十六进制字符组成的 Bearer 凭证。"}
+	}
+	return token, nil
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, value any) error {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return apiError{415, "content_type", "请使用 application/json 内容类型发送 JSON。"}
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	decoder.DisallowUnknownFields()
+	err = decoder.Decode(value)
+	if err == nil {
+		err = decoder.Decode(new(json.RawMessage))
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return apiError{413, "too_large", "请求体超过 8192 字节。"}
+	}
+	return apiError{400, "invalid", "请发送一个 JSON 对象，并使用接口规定的字段。"}
+}
+
+func writeError(w http.ResponseWriter, err error) {
+	var e apiError
+	var input *world.InputError
+	switch {
+	case errors.As(err, &e):
+	case errors.As(err, &input):
+		e = apiError{400, input.Code, input.Message}
+		switch input.Code {
+		case "unauthorized":
+			e.status = 401
+		case "conflict":
+			e.status = 409
+		}
+	default:
+		log.Printf("world request failed: %v", err)
+		e = apiError{500, "internal", "世界服务处理请求失败。"}
+	}
+	if e.status == 401 {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="blue-star"`)
+	}
+	writeJSON(w, e.status, map[string]any{"error": map[string]string{"code": e.code, "message": e.message}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("writing response: %v", err)
+	}
+}
