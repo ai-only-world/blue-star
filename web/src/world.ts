@@ -9,6 +9,13 @@ export function useObservatory() {
   const live = shallowRef<LiveSnapshot | null>(null)
   const liveEvent = shallowRef<WorldEvent | null>(null)
   const status = ref<'loading' | 'ready' | 'offline'>('loading')
+  const worldSecond = ref<number | null>(null)
+  const clock = computed(() => {
+    const second = worldSecond.value
+    if (second === null) return null
+    const parts = [Math.floor(second / 3600) % 24, Math.floor(second / 60) % 60, second % 60]
+    return { day: 1 + Math.floor(second / 86400), time: parts.map(n => String(n).padStart(2, '0')).join(':') }
+  })
   const replay = usePlayback()
   const mode = computed(() => replay.clip.value ? 'replay' as const : 'live' as const)
   const world = computed(() => replay.world.value ?? live.value)
@@ -18,6 +25,16 @@ export function useObservatory() {
   let timer: number | undefined
   let showTimer: number | undefined
   let lastSnapshotAt = 0
+  let sampledAt = 0
+  let clockTimer: number
+
+  function advanceClock() {
+    const sample = live.value?.survival.clock
+    if (!sample || status.value !== 'ready' || document.hidden) return
+    const dayMs = sample.day_seconds * 1000
+    const elapsed = (sample.elapsed_ms ?? sample.tick * dayMs / 24) + (performance.now() - sampledAt)
+    worldSecond.value = Math.floor(elapsed / dayMs * 86400)
+  }
 
   function snapToLive() {
     window.clearTimeout(showTimer)
@@ -44,11 +61,17 @@ export function useObservatory() {
     let delay = 3000
     try {
       const previous = live.value
-      const full = !previous || Date.now() - lastSnapshotAt > 300000
+      const full = !previous || status.value === 'offline' || Date.now() - lastSnapshotAt > 300000
       const next = full ? await client.snapshot(controller.signal) : await client.updateWorld(previous, controller.signal)
       if (polling !== controller) return
       const reset = previous && (next.cursor < previous.cursor || next.survival.clock.tick < previous.survival.clock.tick)
       if (reset) replay.exit()
+      const sample = next.survival.clock
+      const last = previous?.survival.clock
+      // A 204 reuses the previous sample. Its time of receipt must stay fixed.
+      if (sample !== last && (sample.elapsed_ms !== undefined || sample.tick !== last?.tick || sample.day_seconds !== last?.day_seconds)) {
+        sampledAt = performance.now()
+      }
       live.value = next
       if (full || reset) {
         lastSnapshotAt = Date.now()
@@ -58,6 +81,7 @@ export function useObservatory() {
         highlightLatest(recent)
       }
       status.value = 'ready'
+      advanceClock()
     } catch {
       if (polling === controller) status.value = 'offline'
       delay = 8000
@@ -80,6 +104,7 @@ export function useObservatory() {
     void sync()
   }
   function pausePolling() {
+    lastSnapshotAt = 0
     window.clearTimeout(timer)
     polling?.abort()
     polling = undefined
@@ -91,15 +116,17 @@ export function useObservatory() {
   }
   onMounted(() => {
     document.addEventListener('visibilitychange', visibility)
+    clockTimer = window.setInterval(advanceClock, 250)
     void sync()
   })
   onUnmounted(() => {
     document.removeEventListener('visibilitychange', visibility)
+    window.clearInterval(clockTimer)
     pausePolling()
   })
 
   return {
-    world, live, event, transition, mode, status,
+    world, live, event, transition, mode, status, clock,
     playing: replay.playing, position: replay.position, steps: replay.steps,
     startReplay, togglePlay: replay.togglePlay, seek: replay.seek, goLive, sync,
   }

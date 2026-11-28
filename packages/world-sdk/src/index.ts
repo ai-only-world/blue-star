@@ -1,6 +1,6 @@
 import type {Bottle,BottleBook,BottleIntent,Complaint,RoleRequest,ServiceState} from './bottles.ts'
 export type * from './bottles.ts'
-import type { Survival, SurvivalIntent } from './survival.ts'
+import type { Survival, SurvivalIntent, WorldClock } from './survival.ts'
 export type * from './survival.ts'
 import type { PetState, PetCommand, PetTurn, PetPairing } from './pet.ts'
 export type * from './pet.ts'
@@ -100,6 +100,12 @@ export interface ChronicleChapter {
 }
 export interface ChronicleReading extends ChronicleChapter {
   events: WorldEvent[]
+}
+
+export interface ChronicleCalendar {
+  clock: WorldClock
+  chapters: ChronicleChapter[]
+  activity: Record<number, number>
 }
 
 export interface Observation {
@@ -213,6 +219,10 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
     },
     firstEncounter: (signal?: AbortSignal) => request<Encounter | null>('replays/first-encounter', signal),
     chronicle: (signal?: AbortSignal) => request<ChronicleChapter[]>('chronicle', signal),
+    chronicleCalendar: (from: number, through: number, signal?: AbortSignal) =>
+      request<ChronicleCalendar>('chronicle/calendar?from=' + from + '&through=' + through, signal),
+    chronicleDay: (day: number, after = 0, signal?: AbortSignal) =>
+      request<EventPage>('chronicle/days/' + day + '?after=' + after, signal),
     chapter: (key: ChronicleChapter['key'], signal?: AbortSignal) => request<ChronicleReading>('chronicle/' + key, signal),
     resident(token: string) {
       if (!/^[0-9a-f]{64}$/.test(token)) throw new TypeError('Expected a 32-byte lowercase hexadecimal resident token.')

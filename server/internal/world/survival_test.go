@@ -31,11 +31,16 @@ func TestSurvivalClockAndConditionalReadAcrossRestart(t *testing.T) {
 	if first.Clock.Day != 1 || first.Clock.Tick != 0 || first.Cursor != 1 {
 		t.Fatalf("unexpected first revision: %+v", first)
 	}
-	view, err := s.ReadSurvival(ctx, &first.Cursor, &first.Clock.Tick)
+	now = start.Add(375 * time.Millisecond)
+	view, err := s.ReadSurvival(ctx, nil, nil)
+	if err != nil || view.Clock.Tick != 0 || view.Clock.ElapsedMS != 375 {
+		t.Fatalf("lost sub-hour time: %+v, %v", view, err)
+	}
+	view, err = s.ReadSurvival(ctx, &first.Cursor, &first.Clock.Tick)
 	if err != nil || view != nil {
 		t.Fatalf("unchanged revision: %+v %v", view, err)
 	}
-	now = now.Add(time.Second)
+	now = start.Add(time.Second)
 	view, err = s.ReadSurvival(ctx, &first.Cursor, &first.Clock.Tick)
 	if err != nil || view == nil || view.Clock.Hour != 1 || view.Cursor != first.Cursor {
 		t.Fatalf("one hour, same cursor: %+v %v", view, err)
@@ -52,7 +57,7 @@ func TestSurvivalClockAndConditionalReadAcrossRestart(t *testing.T) {
 	s = open(900)
 	defer s.Close()
 	after := observe(t, s, alder, 0)
-	if after.Survival.Clock != (Clock{Day: 3, Hour: 1, Tick: 49, DaySeconds: 24}) {
+	if after.Survival.Clock != (Clock{Day: 3, Hour: 1, Tick: 49, DaySeconds: 24, ElapsedMS: 49000}) {
 		t.Fatalf("clock did not survive idle/restart: %+v", after.Survival.Clock)
 	}
 	replayed := act(t, s, alder, Action{RequestID: "speak", Type: "say", Text: "等河水退。"})
@@ -114,6 +119,14 @@ func TestSurvivalMigrationRetainsFirstDayActionReceipt(t *testing.T) {
 	if err != nil || len(chapters) != 1 || chapters[0].Day != 1 || chapters[0].HumanDay != 1 ||
 		len(chapters[0].Events) != 1 || chapters[0].Events[0].Day != 1 {
 		t.Fatalf("pre-clock arrival missing from the first chronicle day: %+v, %v", chapters, err)
+	}
+	calendar, err := s.ChronicleCalendar(ctx, 1, 2)
+	if err != nil || calendar.Activity[1] != 2 {
+		t.Fatalf("legacy opening records missing from calendar: %+v, %v", calendar, err)
+	}
+	page, err := s.EventHistory(ctx, HistoryFilter{Day: 1}, nil, nil)
+	if err != nil || len(page.Events) != 2 || page.Events[1].Day != 1 || page.Events[1].ID != retried.ID {
+		t.Fatalf("legacy opening records missing from daily history: %+v, %v", page, err)
 	}
 	_, err = s.Act(ctx, alder, Action{RequestID: "historic-id", Type: "say", Text: "不同的内容"})
 	wantErrorCode(t, err, "conflict")

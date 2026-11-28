@@ -112,19 +112,32 @@ func (s *Store) Events(ctx context.Context, after int64) (Page, error) {
 	return readPage(ctx, tx, after, "")
 }
 
+type HistoryFilter struct {
+	ActorID string
+	Day     int64
+}
+
 // EventHistory returns chronological rows on either side of an exclusive cursor.
 // Without a cursor, it returns the most recent page.
-func (s *Store) EventHistory(ctx context.Context, actorID string, before, after *int64) (Page, error) {
+func (s *Store) EventHistory(ctx context.Context, filter HistoryFilter, before, after *int64) (Page, error) {
 	var page Page
 	var predicates []string
 	var args []any
-	if actorID != "" {
+	if filter.ActorID != "" {
 		predicates = append(predicates, "e.actor_id=?")
-		args = append(args, actorID)
+		args = append(args, filter.ActorID)
 	}
-	bound, predicate, order := before, "e.id<?", " ORDER BY e.id DESC"
+	eventID := "e.id"
+	if filter.Day == 1 {
+		predicates = append(predicates, "COALESCE(details.day,1)=1")
+	} else if filter.Day > 1 {
+		predicates = append(predicates, "details.day=?")
+		args = append(args, filter.Day)
+		eventID = "details.event_id"
+	}
+	bound, predicate, order := before, eventID+"<?", " ORDER BY "+eventID+" DESC"
 	if after != nil {
-		bound, predicate, order = after, "e.id>?", " ORDER BY e.id ASC"
+		bound, predicate, order = after, eventID+">?", " ORDER BY "+eventID+" ASC"
 	}
 	if bound != nil {
 		if *bound < 0 {
@@ -153,6 +166,11 @@ func (s *Store) EventHistory(ctx context.Context, actorID string, before, after 
 	}
 	if after == nil {
 		slices.Reverse(events)
+	}
+	if filter.Day == 1 {
+		for i := range events {
+			events[i].Day = 1
+		}
 	}
 	page.Events = events
 	if len(events) > 0 {

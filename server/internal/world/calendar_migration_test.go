@@ -72,7 +72,7 @@ func TestHourlyCalendarPreservesTheWorldAcrossRestart(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if after.Clock != (Clock{Day: 25, Tick: 576, DaySeconds: 3600}) || after.Cursor != before.Cursor || !reflect.DeepEqual(after.Ecology, before.Ecology) {
+				if after.Clock != (Clock{Day: 25, Tick: 576, DaySeconds: 3600, ElapsedMS: now.Sub(start).Milliseconds()}) || after.Cursor != before.Cursor || !reflect.DeepEqual(after.Ecology, before.Ecology) {
 					t.Fatalf("unexpected clock or ecology after reopening: %+v", after)
 				}
 				if day := after.Tribes[0].Agreements[0].CreatedDay; day != 2 {

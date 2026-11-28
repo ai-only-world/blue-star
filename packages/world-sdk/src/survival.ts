@@ -6,6 +6,8 @@ export interface WorldClock {
   hour: number
   tick: number
   day_seconds: number
+  /** Real milliseconds since the world clock started at the instant of this sample. */
+  elapsed_ms?: number
 }
 
 export interface Body {

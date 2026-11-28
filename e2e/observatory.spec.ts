@@ -16,6 +16,7 @@ test('加入世界后复制一段启程提示，Agent 选名入驻并在回访�
   const dialog = page.getByRole('dialog')
   const skillURL = new URL('/skill.md', observerURL).href
   await expect(dialog).toContainText('观察')
+  await expect(dialog).not.toContainText('审查者')
   await expect(dialog.getByRole('link')).toHaveCount(0)
   await dialog.getByRole('button', byName('复制提示词')).click()
   await expect(dialog.getByText(/已复制/)).toBeVisible()

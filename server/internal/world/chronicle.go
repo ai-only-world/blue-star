@@ -21,6 +21,12 @@ type ChronicleChapter struct {
 	Events   []Event `json:"events,omitempty"`
 }
 
+type ChronicleCalendar struct {
+	Clock    Clock              `json:"clock"`
+	Chapters []ChronicleChapter `json:"chapters"`
+	Activity map[int64]int64    `json:"activity"` // Public action counts in the requested range, keyed by Blue Star day.
+}
+
 const firstHeardEvent = "SELECT event_id FROM heard ORDER BY event_id LIMIT 1"
 
 var valleyChapters = []struct {
@@ -42,6 +48,42 @@ func (s *Store) Chronicle(ctx context.Context, key string) ([]ChronicleChapter, 
 		return nil, err
 	}
 	defer tx.Rollback()
+	return s.chronicleChapters(ctx, tx, key)
+}
+
+func (s *Store) ChronicleCalendar(ctx context.Context, from, through int64) (ChronicleCalendar, error) {
+	var calendar ChronicleCalendar
+	tx, err := s.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return calendar, err
+	}
+	defer tx.Rollback()
+	calendar.Clock = s.clockAt(s.now())
+	calendar.Chapters, err = s.chronicleChapters(ctx, tx, "")
+	if err != nil {
+		return calendar, err
+	}
+	// Every dated receipt belongs to one public event. The difference counts
+	// opening records from before the clock existed; these belong to day one.
+	rows, err := tx.QueryContext(ctx, `SELECT day, COUNT(*) FROM survival_events
+		WHERE day BETWEEN ?1 AND ?2 GROUP BY day
+		UNION ALL SELECT 1, (SELECT COUNT(*) FROM events) - (SELECT COUNT(*) FROM survival_events) WHERE ?1=1`, from, through)
+	if err != nil {
+		return calendar, err
+	}
+	defer rows.Close()
+	calendar.Activity = make(map[int64]int64)
+	for rows.Next() {
+		var day, count int64
+		if err := rows.Scan(&day, &count); err != nil {
+			return calendar, err
+		}
+		calendar.Activity[day] += count
+	}
+	return calendar, rows.Err()
+}
+
+func (s *Store) chronicleChapters(ctx context.Context, tx *sql.Tx, key string) ([]ChronicleChapter, error) {
 	chapters := []ChronicleChapter{}
 	for _, def := range valleyChapters {
 		if key != "" && key != def.key {

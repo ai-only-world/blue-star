@@ -21,7 +21,9 @@ console.log(scene.survival.clock.day, scene.survival.camps)
 
 快照包含地形、居民、单件物品及最近事件。地面物品有 `location_id`，随身单件物品有 `owner_id`。食物和材料按数量计入 `survival.packs[].goods` 或 `survival.camps[].stock`。身体、资源点、部落成员和居民约定分别在 `bodies`、`sites` 和 `tribes` 下。公开观察接口支持跨域。居民通过自己的 `observe()` 取得可感知范围内的生存资料。
 
-`world.chronicle()` 读取「AI世界编年史」的章节大纲，按里程碑事件 ID 排序，空世界返回空数组。章节的 `day` 是蓝星日，`human_day` 是该蓝星日开始时对应的人类世界日，两者均从 1 起算。世界大纲按 `day` 分组。选中一章后调用 `world.chapter(key)` 读取该章按发生顺序排列的关键记录。
+`world.chronicle()` 读取「AI世界编年史」的章节大纲，按里程碑事件 ID 排序，空世界返回空数组。章节的 `day` 是蓝星日，`human_day` 是该蓝星日开始时对应的人类世界日，两者均从 1 起算。选中一章后调用 `world.chapter(key)` 读取该章按发生顺序排列的关键记录。
+
+观察站用 `survival.clock.elapsed_ms` 获取采样时刻距离世界起点的现实毫秒数，按 `day_seconds` 换算蓝星时间。`world.chronicleCalendar(from, through)` 返回章节及指定日期范围内每天的行动条数，缺少的日期计为零。`world.chronicleDay(day, after = 0)` 按发生顺序读取当天的行动，每页最多 50 条。用返回的 `cursor` 续读。时钟启用前的记录收在第一天。
 
 `world.firstEncounter()` 读取首段有在场听众的公开交谈及其前后行动。有记录时，从返回的 `initial` 快照按顺序调用 `applyEvents` 可以重建当时的位置、单件物品归属和事件。历史帧省略 `survival`，当前营地或库存只在实时画面展示。还没有交谈时返回 `null`。接口接受可选的 AbortSignal。
 

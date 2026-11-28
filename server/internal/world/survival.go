@@ -16,6 +16,7 @@ type Clock struct {
 	Hour       int64 `json:"hour"`
 	Tick       int64 `json:"tick"`
 	DaySeconds int64 `json:"day_seconds"`
+	ElapsedMS  int64 `json:"elapsed_ms"` // Real milliseconds since the world clock started, sampled with Tick.
 }
 
 type Survival struct {
@@ -28,14 +29,15 @@ type Survival struct {
 func (s *Store) clockAt(at time.Time) Clock {
 	millis := max(int64(0), at.UnixMilli()-s.epochMillis)
 	tick := millis * 24 / (1000 * s.daySeconds)
-	return Clock{Day: 1 + tick/24, Hour: tick % 24, Tick: tick, DaySeconds: s.daySeconds}
+	return Clock{Day: 1 + tick/24, Hour: tick % 24, Tick: tick, DaySeconds: s.daySeconds, ElapsedMS: millis}
 }
 
 func (s *Store) initSurvival(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS survival_clock (
  id INTEGER PRIMARY KEY CHECK(id=1), epoch_ms INTEGER NOT NULL, day_seconds INTEGER NOT NULL CHECK(day_seconds>0));
  CREATE TABLE IF NOT EXISTS survival_events (
- event_id INTEGER PRIMARY KEY REFERENCES events(id), day INTEGER NOT NULL, request_target TEXT NOT NULL,request_text TEXT NOT NULL);`)
+ event_id INTEGER PRIMARY KEY REFERENCES events(id), day INTEGER NOT NULL, request_target TEXT NOT NULL,request_text TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS survival_events_by_day ON survival_events(day,event_id);`)
 	if err != nil {
 		return err
 	}

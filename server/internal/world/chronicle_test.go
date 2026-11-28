@@ -7,7 +7,42 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestChronicleCalendarIncludesOrdinaryActionsOnLaterDays(t *testing.T) {
+	ctx := context.Background()
+	start := time.Unix(1800000000, 0)
+	now := start
+	s, err := openWorldClock(filepath.Join(t.TempDir(), "calendar.db"), DefaultDaySeconds, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	join(t, s, alder)
+	now = start.Add(4 * time.Hour)
+	for i := range 51 {
+		act(t, s, alder, Action{RequestID: fmt.Sprint(i), Type: "say", Text: "看见河边的脚印。"})
+	}
+	calendar, err := s.ChronicleCalendar(ctx, 2, 5)
+	if err != nil || calendar.Clock.Day != 5 || len(calendar.Chapters) != 1 || len(calendar.Activity) != 1 || calendar.Activity[5] != 51 {
+		t.Fatalf("unexpected calendar: %+v, %v", calendar, err)
+	}
+	after := int64(0)
+	empty, err := s.EventHistory(ctx, HistoryFilter{Day: 4}, nil, &after)
+	if err != nil || empty.Events == nil || len(empty.Events) != 0 || empty.HasMore {
+		t.Fatalf("expected an empty fourth day: %+v, %v", empty, err)
+	}
+	filter := HistoryFilter{Day: 5}
+	first, err := s.EventHistory(ctx, filter, nil, &after)
+	if err != nil || len(first.Events) != 50 || !first.HasMore || first.Events[0].Day != 5 || first.Events[0].ID != 2 {
+		t.Fatalf("unexpected first page: %+v, %v", first, err)
+	}
+	last, err := s.EventHistory(ctx, filter, nil, &first.Cursor)
+	if err != nil || len(last.Events) != 1 || last.HasMore || last.Events[0].ID != first.Cursor+1 {
+		t.Fatalf("unexpected final page: %+v, %v", last, err)
+	}
+}
 
 func TestChronicleFollowsRecordedMilestones(t *testing.T) {
 	s := openWorld(t, filepath.Join(t.TempDir(), "chronicle.db"))

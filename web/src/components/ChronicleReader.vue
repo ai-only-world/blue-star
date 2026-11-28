@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import type { ChronicleChapter, ChronicleReading, Encounter, LiveSnapshot } from '@blue-star/world-sdk'
+import type { ChronicleCalendar, ChronicleChapter, ChronicleReading, Encounter, LiveSnapshot } from '@blue-star/world-sdk'
 import { client } from '../world'
 import HudIcon from './HudIcon.vue'
+import ChronicleDayEvents from './ChronicleDayEvents.vue'
 import { actionLabel, chronicleTitle } from './survivalLabels'
 import valleyCover from '../assets/chronicle-valley.webp'
 
-const props = defineProps<{ live: LiveSnapshot | null }>()
+const props = defineProps<{ live: LiveSnapshot | null; today?: number }>()
 const emit = defineEmits<{ close: []; play: [clip: Encounter] }>()
 type Task = 'outline' | 'chapter' | 'scene'
 const dialog = ref<HTMLDialogElement>()
 const paper = ref<HTMLElement>()
 const heading = ref<HTMLElement>()
-const outline = shallowRef<ChronicleChapter[] | null>(null)
+const calendar = shallowRef<(ChronicleCalendar & { from: number; through: number }) | null>(null)
+const outline = computed(() => calendar.value?.chapters)
 const activeDay = ref<number | null>(null)
 const selected = shallowRef<ChronicleChapter | null>(null)
 const reading = shallowRef<ChronicleReading | null>(null)
@@ -24,7 +26,7 @@ let refreshAfterRead = false
 const places = computed(() => new Map(props.live?.locations.map(p => [p.id, p.name])))
 const chapterNumber = computed(() => (outline.value?.findIndex(ch => ch.key === selected.value?.key) ?? -1) + 1)
 const nextChapter = computed(() => outline.value?.[chapterNumber.value])
-const days = computed(() => {
+const chaptersByDay = computed(() => {
   const groups = new Map<number, ChronicleChapter[]>()
   for (const chapter of outline.value ?? []) {
     const day = chapter.day
@@ -32,9 +34,38 @@ const days = computed(() => {
     if (group) group.push(chapter)
     else groups.set(day, [chapter])
   }
-  return [...groups].sort(([a], [b]) => a - b)
+  return groups
 })
-const dayChapters = computed(() => days.value.find(([day]) => day === activeDay.value)?.[1] ?? [])
+const dayChapters = computed(() => chaptersByDay.value.get(activeDay.value ?? 0) ?? [])
+const currentDay = computed(() => props.today ?? calendar.value?.clock.day ?? 1)
+const daysPerPage = 10
+const pinnedThrough = ref<number | null>(null)
+const through = computed(() => Math.min(pinnedThrough.value ?? currentDay.value, currentDay.value))
+const from = computed(() => Math.max(1, through.value - daysPerPage + 1))
+const days = computed(() => Array.from({ length: through.value - from.value + 1 }, (_, i) => from.value + i))
+const humanDay = computed(() => {
+  if (activeDay.value === null) return null
+  const rate = props.live?.survival.clock.day_seconds ?? calendar.value?.clock.day_seconds
+  return rate ? 1 + Math.floor((activeDay.value - 1) * rate / 86400) : null
+})
+
+function actionCount(day: number) {
+  const page = calendar.value
+  if (page && day >= page.from && day <= page.through) return page.activity[day] ?? 0
+}
+function daySummary(day: number) {
+  const chapters = chaptersByDay.value.get(day)
+  if (chapters?.length) return chapters.map(ch => ch.title).join(' · ')
+  const count = actionCount(day)
+  if (count === undefined) return ''
+  return count ? count + ' 条居民行动记录' : '当天暂无居民行动记录'
+}
+function showThrough(day: number) {
+  pinnedThrough.value = day >= currentDay.value ? null : day
+}
+function keepDayVisible(day: number) {
+  if (day < from.value || day > through.value) showThrough(day + daysPerPage - 1)
+}
 function ordinal(day: number) {
   const digits = '零一二三四五六七八九'
   if (day < 10) return digits.charAt(day)
@@ -42,11 +73,7 @@ function ordinal(day: number) {
   return String(day)
 }
 function blueDay(day: number) { return '蓝星第' + ordinal(day) + '天' }
-const volumeDates = computed(() => {
-  const first = days.value[0]?.[0], last = days.value.at(-1)?.[0]
-  if (!first || !last) return ''
-  return first === last ? blueDay(first) : blueDay(first) + '至第' + ordinal(last) + '天'
-})
+const volumeDates = computed(() => currentDay.value === 1 ? blueDay(1) : blueDay(1) + '至第' + ordinal(currentDay.value) + '天')
 const errorText = { outline:'世界大纲暂时无法读取。', chapter:'这一章的记录暂时无法读取。', scene:'相遇现场暂时无法打开。' }
 
 function cancel() {
@@ -65,8 +92,9 @@ async function read(task: Task) {
   const timeout = window.setTimeout(() => controller.abort(), 10000)
   try {
     if (task === 'outline') {
-      const data = await client.chronicle(controller.signal)
-      if (request === controller) outline.value = data
+      const range = { from: from.value, through: through.value }
+      const data = await client.chronicleCalendar(range.from, range.through, controller.signal)
+      if (request === controller) calendar.value = { ...range, ...data }
     } else if (task === 'chapter' && selected.value) {
       const data = await client.chapter(selected.value.key, controller.signal)
       if (request === controller) reading.value = data
@@ -91,10 +119,11 @@ async function read(task: Task) {
 
 async function openDay(day: number) {
   const previousKey = selected.value?.key
-  if (pending.value !== 'outline') cancel()
+  keepDayVisible(day)
   activeDay.value = day
   selected.value = null
   reading.value = null
+  if (previousKey) void read('outline')
   await nextTick()
   if (previousKey) paper.value?.querySelector<HTMLButtonElement>('[data-chapter="' + previousKey + '"]')?.focus()
   else {
@@ -115,6 +144,7 @@ async function openChapter(chapter: ChronicleChapter) {
 
 async function showOutline() {
   const previousDay = activeDay.value
+  if (previousDay !== null) keepDayVisible(previousDay)
   activeDay.value = null
   selected.value = null
   reading.value = null
@@ -123,23 +153,18 @@ async function showOutline() {
   if (previousDay) paper.value?.querySelector<HTMLButtonElement>('[data-day="' + previousDay + '"]')?.focus()
 }
 
-// While the contents are open, a new milestone can appear even in an empty world.
-// Ordinary movement and world-clock ticks do not require an archive read.
-const milestones: Partial<Record<string, ChronicleChapter['key']>> = {
-  join:'arrival', say:'encounter', build:'camp', propose_rule:'agreement',
-}
-watch([() => props.live?.cursor, () => props.live?.survival.clock.day_seconds], ([cursor, daySeconds], [before, previousRate]) => {
-  if (cursor === undefined || before === undefined || !props.live) return
-  if (cursor < before || daySeconds !== previousRate) {
-    outline.value = null
+// Refresh the open calendar on actions or a change of date range, including
+// midnight in a quiet world. Seconds and unchanged polls need no archive read.
+watch([() => props.live?.cursor, () => props.live?.survival.clock.day_seconds, from, through], ([cursor, rate], [before, oldRate]) => {
+  if ((before !== undefined && cursor !== undefined && cursor < before) ||
+      (oldRate !== undefined && rate !== oldRate) || (activeDay.value ?? 0) > currentDay.value) {
+    calendar.value = null
+    pinnedThrough.value = null
+    activeDay.value = null
     void showOutline()
     return
   }
-  if (selected.value || outline.value?.length === 4) return
-  const events = props.live.events
-  const missingWindow = (events[0]?.id ?? 0) > before + 1
-  if (!missingWindow && !events.some(e => e.id > before && milestones[e.type] &&
-      !outline.value?.some(ch => ch.key === milestones[e.type]))) return
+  if (selected.value) return
   if (pending.value === 'outline') refreshAfterRead = true
   else void read('outline')
 })
@@ -158,7 +183,7 @@ onBeforeUnmount(cancel)
         <img :src="valleyCover" class="cover-landscape" alt="">
         <div class="cover-imprint"><img src="/planet.svg" alt="">{{ chronicleTitle }}</div>
         <div class="cover-title"><p>第一卷</p><h2>河谷初民</h2></div>
-        <div class="cover-location"><HudIcon name="pin"/>初始河谷<span v-if="volumeDates">{{ volumeDates }}</span></div>
+        <div class="cover-location"><HudIcon name="pin"/>初始河谷<span v-if="today || calendar">{{ volumeDates }}</span></div>
       </header>
       <button class="book-close" aria-label="关闭编年史" autofocus @click="dialog?.close()"><HudIcon name="close"/></button>
 
@@ -176,25 +201,28 @@ onBeforeUnmount(cancel)
             <span v-if="outline?.length">共 {{ outline.length }} 章</span>
           </header>
           <p v-if="!outline && !failed" class="reader-status" role="status">正在翻开编年史…</p>
-          <p v-else-if="outline?.length === 0 && !failed" class="reader-status">第一位居民抵达河岸后，这一卷便有了开篇。</p>
-          <ol v-if="days.length" class="contents-list">
-            <li v-for="[day, chapters] in days" :key="day">
-              <button class="contents-entry day-entry" :data-day="day" :aria-label="blueDay(day)" :aria-describedby="'day-summary-' + day" @click="openDay(day)">
+          <ol v-if="calendar" class="contents-list">
+            <li v-for="day in days" :key="day">
+              <button class="contents-entry day-entry" :data-day="day" :aria-label="blueDay(day)" :aria-current="day === currentDay ? 'date' : undefined" :aria-describedby="'day-summary-' + day" @click="openDay(day)">
                 <span class="contents-copy">
-                  <strong>{{ blueDay(day) }}</strong>
-                  <span :id="'day-summary-' + day" class="synopsis">{{ chapters.map(ch => ch.title).join(' · ') }}</span>
+                  <strong>{{ blueDay(day) }}<small v-if="day === currentDay" class="today-mark">今天</small></strong>
+                  <span :id="'day-summary-' + day" class="synopsis">{{ daySummary(day) }}</span>
                 </span>
                 <HudIcon name="arrow"/>
               </button>
             </li>
           </ol>
+          <nav v-if="currentDay > daysPerPage && calendar" class="calendar-pages" aria-label="编年史日期分页">
+            <button :disabled="from === 1" @click="showThrough(from - 1)">更早的日期</button>
+            <button :disabled="through === currentDay" @click="showThrough(through + daysPerPage)">更近的日期</button>
+          </nav>
         </template>
-        <template v-else-if="!selected && dayChapters.length">
+        <template v-else-if="!selected">
           <header class="day-head">
             <h3 ref="heading" tabindex="-1">{{ blueDay(activeDay) }}</h3>
-            <p>对应人类世界第{{ ordinal(dayChapters[0].human_day) }}天</p>
+            <p v-if="humanDay">对应人类世界第{{ ordinal(humanDay) }}天</p>
           </header>
-          <ol class="contents-list">
+          <ol v-if="dayChapters.length" class="contents-list">
             <li v-for="chapter in dayChapters" :key="chapter.key">
               <button class="contents-entry" :data-chapter="chapter.key" :aria-label="chapter.title" :aria-describedby="'synopsis-' + chapter.key" @click="openChapter(chapter)">
                 <span class="contents-number" aria-hidden="true">{{ String((outline?.indexOf(chapter) ?? 0) + 1).padStart(2, '0') }}</span>
@@ -207,6 +235,7 @@ onBeforeUnmount(cancel)
               </button>
             </li>
           </ol>
+          <ChronicleDayEvents :key="activeDay" :day="activeDay" :count="actionCount(activeDay)" :places="places" />
         </template>
         <template v-else-if="selected">
           <article class="chapter-prose" :aria-label="selected.title">
@@ -276,6 +305,10 @@ onBeforeUnmount(cancel)
 .contents-entry { display:grid; grid-template-columns:26px minmax(0,1fr) 18px; gap:14px; width:100%; text-align:left; align-items:start; padding:19px 0; }
 .contents-number { font:italic 19px/1.1 var(--serif); color:var(--copper); }
 .contents-entry.day-entry { grid-template-columns:minmax(0,1fr) 18px; }
+.today-mark { margin-left:10px; color:var(--copper); font:500 12px/1.5 var(--sans, sans-serif); }
+.calendar-pages { display:flex; justify-content:space-between; padding-top:12px; }
+.calendar-pages button { min-height:40px; color:var(--copper); font-size:13px; }
+.calendar-pages button:disabled { opacity:.4; }
 .reader-navigation { display:flex; align-items:baseline; gap:10px; color:var(--muted); }
 .day-head { padding:0 0 20px; }
 .day-head p { margin-top:6px; color:var(--muted); font-size:14px; }

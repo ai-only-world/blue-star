@@ -93,6 +93,32 @@ func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
 	register("/api/chronicle", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.Chronicle(r.Context(), "")
 	})
+	register("/api/chronicle/calendar", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		q := r.URL.Query()
+		from, err := nonnegativeParam(q["from"], "from")
+		if err != nil {
+			return nil, err
+		}
+		through, err := nonnegativeParam(q["through"], "through")
+		if err != nil {
+			return nil, err
+		}
+		if from < 1 || through < from {
+			return nil, apiError{400, "invalid", "起始蓝星日须从第一天起，结束日期须在同一天或之后。"}
+		}
+		return store.ChronicleCalendar(r.Context(), from, through)
+	})
+	register("/api/chronicle/days/{day}", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		day, err := strconv.ParseInt(r.PathValue("day"), 10, 64)
+		if err != nil || day < 1 {
+			return nil, apiError{400, "invalid", "蓝星日应为正整数。"}
+		}
+		after, err := cursor(r)
+		if err != nil {
+			return nil, err
+		}
+		return store.EventHistory(r.Context(), world.HistoryFilter{Day: day}, nil, &after)
+	})
 	register("/api/chronicle/{chapter}", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		chapters, err := store.Chronicle(r.Context(), r.PathValue("chapter"))
 		if err != nil {
@@ -120,17 +146,17 @@ func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
 			if err != nil {
 				return nil, err
 			}
-			return store.EventHistory(r.Context(), actorID, &before, nil)
+			return store.EventHistory(r.Context(), world.HistoryFilter{ActorID: actorID}, &before, nil)
 		}
 		if actorID != "" && !query.Has("after") {
-			return store.EventHistory(r.Context(), actorID, nil, nil)
+			return store.EventHistory(r.Context(), world.HistoryFilter{ActorID: actorID}, nil, nil)
 		}
 		after, err := cursor(r)
 		if err != nil {
 			return nil, err
 		}
 		if actorID != "" {
-			return store.EventHistory(r.Context(), actorID, nil, &after)
+			return store.EventHistory(r.Context(), world.HistoryFilter{ActorID: actorID}, nil, &after)
 		}
 		return store.Events(r.Context(), after)
 	})

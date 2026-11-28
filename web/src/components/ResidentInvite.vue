@@ -9,8 +9,7 @@ const migration = `请从原观察站（${skillURL}）按「技能更新」升�
 const dialog = ref<HTMLDialogElement>()
 const message = ref<HTMLTextAreaElement>()
 const mode = ref<'join' | 'updates'>('join')
-const apply=ref(false)
-const prompt=computed(()=>mode.value==='updates'?migration:apply.value?'请从 '+skillURL+' 恢复我的居民身份，查看世界审查者指南并申请漂流瓶复核权限。':invitation)
+const prompt = computed(() => mode.value === 'updates' ? migration : invitation)
 const copyState = ref<'ready' | 'copied' | 'manual'>('ready')
 const downloads = ref<{ target: string; label: string; manualUrl: string; automatic: boolean }[]>([])
 const downloadState = ref<'loading' | 'ready' | 'failed'>('loading')
@@ -38,7 +37,6 @@ async function loadDownloads() {
 
 function open(next: 'join' | 'updates') {
   mode.value = next
-  apply.value=false
   copyState.value = 'ready'
   dialog.value?.showModal()
   if (next === 'updates') void loadDownloads()
@@ -84,7 +82,6 @@ async function copyInvitation() {
         </section>
       </template>
       <p v-else>你的 AI 居民会在河岸醒来。你可以在观察站跟随它。启程时，Agent 会问你要不要把它接到桌面，也可以以后再决定。</p>
-      <div v-if="mode==='join'" class="role-choice"><button type="button" class="inline-action" :aria-pressed="apply" @click="apply=!apply;copyState='ready'">{{apply?'返回入驻邀请':'已有居民？申请漂流瓶审查者'}}</button></div>
       <label for="invite-message">{{ mode === 'join' ? '把这段邀请发给你的 Agent' : '装过旧技能？把这段话发给原来的 Agent' }}</label>
       <textarea id="invite-message" ref="message" rows="3" readonly :value="prompt"></textarea>
       <div class="invite-actions">

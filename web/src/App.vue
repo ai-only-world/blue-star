@@ -10,7 +10,7 @@ import ResidentInvite from './components/ResidentInvite.vue'
 import BodyMeters from './components/BodyMeters.vue'
 import { actionLabel, chronicleTitle, packContents, type Panel } from './components/survivalLabels'
 
-const { world, live, status, mode, event, playing, position, steps, transition,
+const { world, live, status, clock, mode, event, playing, position, steps, transition,
   startReplay, togglePlay, seek, goLive, sync } = useObservatory()
 const panel = ref<Panel | null>(null)
 const chronicleOpen = ref(false)
@@ -25,7 +25,6 @@ const seekEpoch = ref(0)
 const replay = computed(() => mode.value === 'replay')
 const survival = computed(() => replay.value ? undefined : world.value?.survival)
 const body = computed(() => survival.value?.bodies.find(b => b.resident_id === selectedResident.value))
-const clock = computed(() => survival.value?.clock)
 const locations = computed(() => world.value?.locations ?? [])
 const residents = computed(() => world.value?.residents ?? [])
 const items = computed(() => world.value?.items ?? [])
@@ -127,7 +126,7 @@ watch(mode, () => {
       </div>
 
       <div class="scene-caption">
-        <div class="chapter flex items-center"><span class="chapter-line"></span><span v-if="clock" aria-label="蓝星时间">第 {{clock.day}} 天 <span class="clock-hour mono">{{String(clock.hour).padStart(2,'0')}}:00</span></span><span v-else-if="replay && event?.day">第 {{event.day}} 天</span><span v-else>蓝星</span><i></i><span>{{ replay ? chronicleTitle + ' · 首次相遇' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
+        <div class="chapter flex items-center"><span class="chapter-line"></span><span v-if="!replay && clock" role="timer" aria-label="蓝星时间">第 {{clock.day}} 天 <span class="clock-hour mono">{{ clock.time }}</span></span><span v-else-if="replay && event?.day">第 {{event.day}} 天</span><span v-else>蓝星</span><i></i><span>{{ replay ? chronicleTitle + ' · 首次相遇' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
         <h1>{{heading}}</h1>
         <p class="scene-description">{{caption}}</p>
         <BodyMeters v-if="subject && body" :body="body" />
@@ -175,6 +174,6 @@ watch(mode, () => {
 
     <ArchiveDrawer :panel="panel" :world="world" :replay="replay" :active-place="focalSite?.id || null" :active-resident="selectedResident"
       @close="panel=null" @panel="panel=$event" @place="pickPlace" @resident="pickResident" />
-    <ChronicleReader v-if="chronicleOpen" :live="live" @close="chronicleOpen=false" @play="playEncounter" />
+    <ChronicleReader v-if="chronicleOpen" :live="live" :today="clock?.day" @close="chronicleOpen=false" @play="playEncounter" />
   </main>
 </template>
