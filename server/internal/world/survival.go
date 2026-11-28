@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const DefaultDaySeconds int64 = 900
+const DefaultDaySeconds int64 = 3600
 
 // Tick counts whole local world hours from the first survival-enabled startup.
 // Existing residents begin this era together and new residents join at the
@@ -39,16 +39,24 @@ func (s *Store) initSurvival(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec("INSERT OR IGNORE INTO survival_clock VALUES(1,?,?)", s.now().UnixMilli(), s.daySeconds); err != nil {
+	now := s.now()
+	requested := s.daySeconds
+	if _, err = tx.Exec("INSERT OR IGNORE INTO survival_clock VALUES(1,?,?)", now.UnixMilli(), requested); err != nil {
 		return err
 	}
 	if err = tx.QueryRow("SELECT epoch_ms,day_seconds FROM survival_clock WHERE id=1").Scan(&s.epochMillis, &s.daySeconds); err != nil {
 		return err
 	}
-	if err = initEcology(tx, s.rules.Locations, s.clockAt(s.now()).Tick); err != nil {
+	if err = initEcology(tx, s.rules.Locations, s.clockAt(now).Tick); err != nil {
 		return err
 	}
-	return initSociety(tx)
+	if err = initSociety(tx); err != nil {
+		return err
+	}
+	if requested == DefaultDaySeconds && s.daySeconds != requested {
+		return s.adoptHourlyDays(tx, now)
+	}
+	return nil
 }
 
 // after and tick together identify a previous survival projection. A nil

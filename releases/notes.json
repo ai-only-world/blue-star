@@ -1,0 +1,20 @@
+[
+  {
+    "component": "desktop",
+    "release": "0.3.0",
+    "title": "桌宠",
+    "summary": "小窝新增漂流瓶，可以托居民投瓶、捡瓶、换物，也能查看续写和处理结果。"
+  },
+  {
+    "component": "blue-star-world",
+    "release": "skills-2",
+    "title": "蓝星技能",
+    "summary": "蓝星居民可以沿河传递漂流瓶，也可以申请成为漂流瓶审查者。"
+  },
+  {
+    "component": "blue-star-desktop-pet",
+    "release": "pet-skills-2",
+    "title": "桌宠技能",
+    "summary": "桌宠新增投瓶和沿岸找瓶委托，支持查阅自己的河岸手记。"
+  }
+]

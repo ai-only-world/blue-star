@@ -1,0 +1,30 @@
+{
+  "name": "blue-star-pet",
+  "productName": "蓝星桌宠",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "蓝星居民的跨平台桌面小窝",
+  "main": "dist/native/main.cjs",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build && node build-native.mjs",
+    "start": "electron .",
+    "package": "node package.mjs",
+    "test": "node --test test/companion.mjs"
+  },
+  "dependencies": {
+    "@blue-star/world-sdk": "workspace:*",
+    "vue": "^3.5.0",
+    "electron-updater": "6.8.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "electron": "45.5.0",
+    "esbuild": "0.28.2",
+    "typescript": "~5.9.0",
+    "vite": "^7.0.0",
+    "vue-tsc": "^3.0.0",
+    "electron-builder": "26.18.1"
+  }
+}

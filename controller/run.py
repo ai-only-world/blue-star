@@ -4,7 +4,6 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-import fcntl
 import hashlib
 import http.client
 import json
@@ -21,6 +20,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
+
 from model import DecisionError, Model, validate_action
 
 
@@ -28,6 +32,10 @@ class HTTPProblem(Exception):
     def __init__(self, status, code, message):
         super().__init__(message)
         self.status, self.code = status, code
+
+
+class IdentityError(Exception):
+    """The local resident profile cannot resume in this world."""
 
 
 class NoRedirects(urllib.request.HTTPRedirectHandler):
@@ -69,11 +77,12 @@ def save(path, state):
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
-        dfd = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+        if os.name != 'nt':
+            dfd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
     finally:
         Path(tmp).unlink(missing_ok=True)
 
@@ -89,8 +98,12 @@ def resident_state(directory, world, name, token_path=None):
     path = directory / 'state.json'
     with (directory / 'lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as e:
+            if os.name == 'nt':
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (PermissionError, BlockingIOError) as e:
             raise ValueError('已有进程管理这位居民') from e
         token = None
         if token_path:
@@ -105,6 +118,7 @@ def resident_state(directory, world, name, token_path=None):
                 raise ValueError('身份文件与已保存的居民凭据不同')
         else:
             state = {'name': name, 'world': world, 'token': token or secrets.token_hex(32),
+                     'resume_only': token is not None,
                      'cursor': 0, 'memory': {}, 'pending': None}
             save(path, state)
         yield path, state
@@ -113,7 +127,6 @@ def resident_state(directory, world, name, token_path=None):
 class Resident:
     def __init__(self, path, state, decide, send=request):
         self.path, self.state, self.decide, self.send = path, state, decide, send
-        self.profile = {'name': state['name'], 'character': digest(state['world'] + '|' + state['name'])}
         self.resident_id = None
         self.hour_seconds = 5
 
@@ -122,6 +135,35 @@ class Resident:
 
     def persist(self):
         save(self.path, self.state)
+
+    def enter_world(self):
+        # Older profiles have a journal and cursor but no saved public ID.
+        restoring = any(self.state.get(key) for key in
+                        ('resident_id', 'resume_only', 'pending', 'memory', 'cursor'))
+        for attempt in range(2):
+            onboarding = self.api('onboarding')
+            joined = onboarding['resident']
+            if joined is not None:
+                break
+            if restoring:
+                raise IdentityError('世界中找不到这个凭据对应的居民，请检查世界地址和原来的身份文件。')
+            names = onboarding['names']
+            if not names:
+                raise HTTPProblem(409, 'no_names', '当前没有可用候选名。')
+            try:
+                chosen = self.state['name'] if self.state['name'] in names else names[0]
+                joined = self.api('resident', 'PUT', {'name': chosen})
+                break
+            except HTTPProblem as e:
+                # Another resident may have just taken the chosen name.
+                if attempt or e.status != 409:
+                    raise
+        if self.state.get('resident_id', joined['id']) != joined['id']:
+            raise IdentityError('世界返回的居民 ID 与本地记录不符，请检查原来的世界地址。')
+        self.state.update(resident_id=joined['id'], name=joined['name'])
+        self.persist()
+        self.resident_id = joined['id']
+        self.profile = {'name': joined['name'], 'character': digest(self.state['world'] + '|' + joined['name'])}
 
     def submit_pending(self):
         pending = self.state['pending']
@@ -140,8 +182,7 @@ class Resident:
 
     def turn(self):
         if self.resident_id is None:
-            joined = self.api('resident', 'PUT', {'name': self.profile['name']})
-            self.resident_id = joined['id']
+            self.enter_world()
         if self.state['pending']:
             return self.submit_pending()
 
@@ -179,7 +220,7 @@ def run_one(args, name, token_path, decide, stop):
                 try:
                     result = resident.turn()
                     last_ok, errors = True, 0
-                    print(json.dumps({'name': name, 'resident_id': resident.resident_id,
+                    print(json.dumps({'name': state['name'], 'resident_id': resident.resident_id,
                                       'turn': count, 'result': result}, ensure_ascii=False), flush=True)
                 except (HTTPProblem, OSError, http.client.HTTPException, ValueError, KeyError) as e:
                     errors += 1
@@ -192,7 +233,7 @@ def run_one(args, name, token_path, decide, stop):
                         detail = '世界服务缺少部落生存接口字段'
                     else:
                         detail = type(e).__name__
-                    print(f'{name} 第 {count} 轮未完成（{detail}）', file=sys.stderr, flush=True)
+                    print(f"{state['name']} 第 {count} 轮未完成（{detail}）", file=sys.stderr, flush=True)
                 if args.rounds and count == args.rounds:
                     break
                 delay = args.interval if args.interval is not None else resident.hour_seconds
@@ -200,7 +241,7 @@ def run_one(args, name, token_path, decide, stop):
                     delay = max(delay, min(60, 2 ** min(errors, 6)))
                 stop.wait(delay)
             return last_ok or stop.is_set()
-    except (OSError, ValueError) as e:
+    except (IdentityError, OSError, ValueError) as e:
         print(f'{name} 初始化失败（{e}）', file=sys.stderr, flush=True)
         return False
 
@@ -215,8 +256,8 @@ def endpoint(raw):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--world', type=endpoint, default='http://127.0.0.1:8080')
-    parser.add_argument('--resident', action='append', default=[], metavar='NAME')
-    parser.add_argument('--identity', action='append', default=[], metavar='NAME=TOKEN_FILE')
+    parser.add_argument('--resident', action='append', default=[], metavar='ALIAS', help='居民的本地存档别名')
+    parser.add_argument('--identity', action='append', default=[], metavar='ALIAS=TOKEN_FILE')
     parser.add_argument('--state-dir', type=Path, default=Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'blue-star/controller')
     parser.add_argument('--mode', choices=('strategy','model'), default='strategy')
     parser.add_argument('--model-url', type=endpoint, default='http://127.0.0.1:11434/v1')
@@ -229,12 +270,12 @@ def main():
     for value in args.identity:
         name, sep, path = value.partition('=')
         if not sep or not path:
-            parser.error('--identity 格式为 NAME=TOKEN_FILE')
+            parser.error('--identity 格式为 ALIAS=TOKEN_FILE')
         names.append((name, path))
     if not names or len(set(name for name,_ in names)) != len(names):
-        parser.error('请指定一位或多位名字各异的居民')
+        parser.error('请为每个本地居民存档指定不同的别名')
     if any(not name.strip() or name.strip() != name or len(name)>32 for name,_ in names):
-        parser.error('每位居民的名字应为1～32个字符')
+        parser.error('居民存档别名应为1～32个字符')
     if args.rounds < 0 or (args.interval is not None and (not math.isfinite(args.interval) or args.interval <= 0)):
         parser.error('rounds 必须非负，interval 必须大于零')
     if args.mode == 'model':

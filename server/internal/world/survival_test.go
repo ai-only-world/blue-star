@@ -23,7 +23,7 @@ func TestSurvivalClockAndConditionalReadAcrossRestart(t *testing.T) {
 		return s
 	}
 	s := open(24)
-	join(t, s, alder, "原")
+	join(t, s, alder)
 	first, err := s.ReadSurvival(ctx, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +110,11 @@ func TestSurvivalMigrationRetainsFirstDayActionReceipt(t *testing.T) {
 	if retried.ID != 2 || retried.Day != 0 {
 		t.Fatalf("historic record changed: %+v", retried)
 	}
+	chapters, err := s.Chronicle(ctx, "arrival")
+	if err != nil || len(chapters) != 1 || chapters[0].Day != 1 || chapters[0].HumanDay != 1 ||
+		len(chapters[0].Events) != 1 || chapters[0].Events[0].Day != 1 {
+		t.Fatalf("pre-clock arrival missing from the first chronicle day: %+v, %v", chapters, err)
+	}
 	_, err = s.Act(ctx, alder, Action{RequestID: "historic-id", Type: "say", Text: "不同的内容"})
 	wantErrorCode(t, err, "conflict")
 }
@@ -117,8 +122,8 @@ func TestSurvivalMigrationRetainsFirstDayActionReceipt(t *testing.T) {
 func TestGiftReceiptComparesBothRecipientAndGood(t *testing.T) {
 	s := openWorld(t, filepath.Join(t.TempDir(), "world.sqlite"))
 	defer s.Close()
-	sender := join(t, s, alder, "原")
-	recipient := join(t, s, birch, "谷")
+	sender := join(t, s, alder)
+	recipient := join(t, s, birch)
 	act(t, s, birch, Action{RequestID: "meet", Type: "move", Target: sender.LocationID})
 	act(t, s, alder, Action{RequestID: "pick", Type: "gather", Target: "wood"})
 

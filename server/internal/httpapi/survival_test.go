@@ -24,6 +24,7 @@ func TestSurvivalConditionalAndEmptyReplay(t *testing.T) {
 	}{
 		{"/api/survival", 200, ""}, {"/api/survival?after=0&tick=0", 204, ""}, {"/api/survival?after=0", 400, ""}, {"/api/survival?tick=0&after=-1", 400, ""},
 		{"/api/replays/first-encounter", 200, "null"},
+		{"/api/chronicle", 200, "[]"}, {"/api/chronicle/encounter", 404, ""}, {"/api/chronicle/unknown", 404, ""},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			res := httptest.NewRecorder()

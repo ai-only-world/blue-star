@@ -14,10 +14,17 @@ func (a Action) validate() error {
 	if !identifierPattern.MatchString(a.RequestID) {
 		return invalid("request_id 需为 1 至 80 位字母、数字、点、短横线或下划线。")
 	}
+	if strings.HasPrefix(a.Type, "bottle_") {
+		return validateBottle(a)
+	}
 	switch a.Type {
 	case "move", "take", "drop":
 		if a.Target == "" || len(a.Target) > 100 || a.Text != "" {
 			return invalid("此行动需要一个 target。")
+		}
+	case "give_item":
+		if !identifierPattern.MatchString(a.Target) || !identifierPattern.MatchString(a.Text) {
+			return invalid("赠送物件需要物件 ID 和收件居民 ID。")
 		}
 	case "say":
 		if a.Target != "" || strings.TrimSpace(a.Text) == "" || utf8.RuneCountInString(a.Text) > 500 {
@@ -71,6 +78,17 @@ func (s *Store) Act(ctx context.Context, token string, a Action) (Event, error) 
 	if err != nil {
 		return e, err
 	}
+	e, err = s.actAs(ctx, tx, r, a, false)
+	if err != nil {
+		return Event{}, err
+	}
+	return e, tx.Commit()
+}
+
+// Called inside the same write transaction as the private desktop checkpoint.
+func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet bool) (Event, error) {
+	var e Event
+	var err error
 	previous, lookupErr := scanEvent(tx.QueryRowContext(ctx, eventSelect+" WHERE e.actor_id=? AND e.request_id=?", r.ID, a.RequestID))
 	if lookupErr == nil {
 		// Outcome text may differ from the command (for instance giving a
@@ -90,6 +108,23 @@ func (s *Store) Act(ctx context.Context, token string, a Action) (Event, error) 
 	}
 	if !errors.Is(lookupErr, sql.ErrNoRows) {
 		return e, lookupErr
+	}
+	if prior, err := previousBottleAction(ctx, tx, r, a); !errors.Is(err, sql.ErrNoRows) {
+		return prior, err
+	}
+	if !pet {
+		var managed bool
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pet_profiles WHERE resident_id=?
+			AND (json_extract(save,'$.mode')='roam' OR json_extract(save,'$.task') IS NOT NULL))`, r.ID).Scan(&managed)
+		if err != nil {
+			return e, err
+		}
+		if managed {
+			return e, conflict("居民正在执行桌面任务。请通过桌宠接口交互，或先让它留下陪伴。")
+		}
+	}
+	if strings.HasPrefix(a.Type, "bottle_") {
+		return s.bottleAction(ctx, tx, r, a)
 	}
 	at := s.now()
 	clock := s.clockAt(at)
@@ -114,6 +149,24 @@ func (s *Store) Act(ctx context.Context, token string, a Action) (Event, error) 
 				return e, conflict("这里没有这件物品。")
 			}
 			e.Text = "捡起了" + e.ItemName + "。"
+		case "give_item":
+			if a.Text == r.ID {
+				return e, invalid("请选择另一位居民。")
+			}
+			var name string
+			err = tx.QueryRowContext(ctx, "SELECT name FROM residents WHERE id=? AND location_id=?", a.Text, r.LocationID).Scan(&name)
+			if errors.Is(err, sql.ErrNoRows) {
+				return e, conflict("收礼的居民须在同一河段。")
+			}
+			if err != nil {
+				return e, err
+			}
+			err = tx.QueryRowContext(ctx, "UPDATE items SET owner_id=? WHERE id=? AND owner_id=? RETURNING name", a.Text, a.Target, r.ID).Scan(&e.ItemName)
+			if errors.Is(err, sql.ErrNoRows) {
+				return e, conflict("背包里没有这件礼物。")
+			}
+			e.RecipientID = a.Text
+			e.Text = "把" + e.ItemName + "送给了" + name + "。"
 		case "drop":
 			err = tx.QueryRowContext(ctx, `UPDATE items SET owner_id=NULL,location_id=?
 			WHERE id=? AND owner_id=? RETURNING name`, r.LocationID, a.Target, r.ID).Scan(&e.ItemName)
@@ -136,6 +189,12 @@ func (s *Store) Act(ctx context.Context, token string, a Action) (Event, error) 
 	if err = s.insertEvent(ctx, tx, &e, &a, at); err != nil {
 		return e, err
 	}
+	if a.Type == "move" {
+		_, err = tx.ExecContext(ctx, "INSERT INTO bottle_stops(bottle,actor,place,day,verb) SELECT id,?,?,?,'bottle_carry' FROM bottles WHERE phase='held' AND holder=?", r.ID, e.LocationID, e.Day, r.ID)
+		if err != nil {
+			return e, err
+		}
+	}
 	if a.Type == "say" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO heard(resident_id,event_id)
 			SELECT id,? FROM residents WHERE location_id=? AND id<>?`, e.ID, r.LocationID, r.ID)
@@ -143,5 +202,37 @@ func (s *Store) Act(ctx context.Context, token string, a Action) (Event, error) 
 			return e, err
 		}
 	}
-	return e, tx.Commit()
+	if a.Type == "give" || a.Type == "give_item" {
+		recipient := a.Target
+		if a.Type == "give_item" {
+			recipient = a.Text
+		}
+		other, err := loadPet(ctx, tx, recipient)
+		if err != nil {
+			return e, err
+		}
+		other.Contacts[r.ID] = PetContact{Resident: r, Seen: other.revision + 1}
+		gift := a.Text
+		if a.Type == "give_item" {
+			gift = a.Target
+		}
+		other.record("received", r.Name+e.Text, e.Day, e.ID)
+		other.Keepsakes[gift] = PetEntry{Kind: "received", Text: "在" + s.rules.byID[r.LocationID].Name + "，" + r.Name + e.Text, Day: e.Day, EventID: e.ID}
+		if err = other.store(ctx, tx, recipient); err != nil {
+			return e, err
+		}
+	}
+	if !pet {
+		p, err := loadPet(ctx, tx, r.ID)
+		if err != nil {
+			return e, err
+		}
+		if p.revision > 0 {
+			p.record(e.Type, e.Text, e.Day, e.ID)
+			if err = p.store(ctx, tx, r.ID); err != nil {
+				return e, err
+			}
+		}
+	}
+	return e, nil
 }

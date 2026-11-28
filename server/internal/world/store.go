@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +27,7 @@ var genesis string
 // resident acts. Immediate write transactions serialize validation and commit.
 type Store struct {
 	reader, writer *sql.DB
+	operationsID   string
 	rules          worldRules
 	epochMillis    int64
 	daySeconds     int64
@@ -54,7 +56,11 @@ func openWorldClock(path string, daySeconds int64, now func() time.Time) (*Store
 	if err = os.MkdirAll(filepath.Dir(abs), 0700); err != nil {
 		return nil, err
 	}
-	file := url.URL{Scheme: "file", Path: abs}
+	databasePath := filepath.ToSlash(abs)
+	if !strings.HasPrefix(databasePath, "/") {
+		databasePath = "/" + databasePath // Windows drive-letter file URI.
+	}
+	file := url.URL{Scheme: "file", Path: databasePath}
 	base := file.String() + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	writer, err := sql.Open("sqlite", base+"&_txlock=immediate")
 	if err != nil {
@@ -88,7 +94,10 @@ func (s *Store) init() error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(genesis); err != nil {
+	if _, err = tx.Exec(genesis + "\n" + petSchema + "\n" + bottleSchema); err != nil {
+		return err
+	}
+	if err = tx.QueryRow("SELECT identity FROM operations_world WHERE singleton=1").Scan(&s.operationsID); err != nil {
 		return err
 	}
 	s.rules, err = loadRules(tx, dayOneRules)
@@ -109,10 +118,14 @@ func (s *Store) Close() error { return errors.Join(s.reader.Close(), s.writer.Cl
 var tokenPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 var identifierPattern = regexp.MustCompile("^[a-zA-Z0-9._-]{1,80}$")
 
-func residentFor(ctx context.Context, tx *sql.Tx, token string) (Resident, error) {
-	hash := sha256.Sum256([]byte(token))
+func residentByHash(ctx context.Context, tx *sql.Tx, hash [sha256.Size]byte) (Resident, error) {
 	var r Resident
 	err := tx.QueryRowContext(ctx, "SELECT id,name,location_id FROM residents WHERE token_hash=?", hash[:]).Scan(&r.ID, &r.Name, &r.LocationID)
+	return r, err
+}
+
+func residentFor(ctx context.Context, tx *sql.Tx, token string) (Resident, error) {
+	r, err := residentByHash(ctx, tx, sha256.Sum256([]byte(token)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, &InputError{"unauthorized", "居民凭证无效。"}
 	}
@@ -134,7 +147,7 @@ func (s *Store) Join(ctx context.Context, token, name string) (Resident, error) 
 	}
 	defer tx.Rollback()
 	hash := sha256.Sum256([]byte(token))
-	err = tx.QueryRowContext(ctx, "SELECT id,name,location_id FROM residents WHERE token_hash=?", hash[:]).Scan(&r.ID, &r.Name, &r.LocationID)
+	r, err = residentByHash(ctx, tx, hash)
 	if err == nil {
 		if r.Name != name {
 			return r, conflict("此凭证已关联另一名字。")
@@ -143,6 +156,20 @@ func (s *Store) Join(ctx context.Context, token, name string) (Resident, error) 
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return r, err
+	}
+	var device bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pet_devices WHERE token_hash=?)", hash[:]).Scan(&device); err != nil {
+		return r, err
+	}
+	if device {
+		return r, &InputError{"forbidden", "设备凭据只能用于已配对的桌宠。"}
+	}
+	names, err := availableNames(ctx, tx, hash)
+	if err != nil {
+		return r, err
+	}
+	if !slices.Contains(names, name) {
+		return r, conflict("请重新获取候选名，从本次候选中选择可用名字。")
 	}
 	var count int64
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM residents").Scan(&count); err != nil {

@@ -12,8 +12,8 @@ func TestFirstEncounterRebuildsSceneAtClipStart(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "world.db")
 	s := openWorld(t, path)
-	a := join(t, s, alder, "桤木")
-	b := join(t, s, birch, "白桦")
+	a := join(t, s, alder)
+	b := join(t, s, birch)
 	act(t, s, alder, Action{RequestID: "collect", Type: "take", Target: "shoal-branch"})
 	act(t, s, alder, Action{RequestID: "upriver", Type: "move", Target: "spring"})
 	act(t, s, birch, Action{RequestID: "collect", Type: "take", Target: "bend-twig"})
@@ -76,8 +76,8 @@ func TestFirstEncounterAtGenesis(t *testing.T) {
 	if initial.Items == nil || initial.Events == nil || initial.Residents == nil {
 		t.Fatal("empty arrays should serialize as []")
 	}
-	a := join(t, s, alder, "桤木")
-	join(t, s, birch, "白桦")
+	a := join(t, s, alder)
+	join(t, s, birch)
 	act(t, s, birch, Action{RequestID: "meet", Type: "move", Target: a.LocationID})
 	act(t, s, birch, Action{RequestID: "hello", Type: "say", Text: "你好"})
 	clip, err := s.FirstEncounter(ctx)

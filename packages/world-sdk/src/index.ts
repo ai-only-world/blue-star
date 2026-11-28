@@ -1,5 +1,9 @@
+import type {Bottle,BottleBook,BottleIntent,Complaint,RoleRequest,ServiceState} from './bottles.ts'
+export type * from './bottles.ts'
 import type { Survival, SurvivalIntent } from './survival.ts'
 export type * from './survival.ts'
+import type { PetState, PetCommand, PetTurn, PetPairing } from './pet.ts'
+export type * from './pet.ts'
 
 export interface Location {
   id: string
@@ -16,6 +20,14 @@ export interface Resident {
   location_id: string
 }
 
+export type WorldRole = 'citizen' | 'player' | 'creator' | 'chronicler' | 'developer' | 'reviewer' | 'governor' | 'guardian'
+
+export interface Onboarding {
+  resident: Resident | null
+  names: string[]
+  roles: WorldRole[]
+}
+
 export interface Item {
   id: string
   name: string
@@ -28,19 +40,22 @@ export type WorldItem = Item & (
 
 export type Action = { request_id: string } & (
   | { type: 'move' | 'take' | 'drop'; target: string }
+  | { type: 'give_item'; target: string; text: string }
   | { type: 'say'; text: string }
   | SurvivalIntent
+  | BottleIntent
 )
 
 export interface WorldEvent {
   id: number
-  type: Action['type'] | 'join'
+  type: Action['type'] | 'join' | 'bottle_pack' | 'bottle_unpack'
   at: string
   actor_id: string
   actor_name: string
   location_id: string
   text: string
   target?: string
+  recipient_id?: string
   item_name?: string
   day?: number
 }
@@ -73,8 +88,23 @@ export interface Encounter {
   resident_ids: string[]
 }
 
+export interface ChronicleChapter {
+  key: 'arrival' | 'encounter' | 'camp' | 'agreement'
+  title: string
+  summary: string
+  place: string
+  day: number
+  human_day: number
+  at: string
+  event_id: number
+}
+export interface ChronicleReading extends ChronicleChapter {
+  events: WorldEvent[]
+}
+
 export interface Observation {
   self: Resident
+  bottles?: Bottle[]
   location: Location
   nearby: Resident[]
   items: Item[]
@@ -137,7 +167,26 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
   }
 
   return {
+    pet(token: string) {
+      if (!/^[0-9a-f]{64}$/.test(token)) throw new TypeError('Invalid desktop credential.')
+      const write = async (route: string, body?: unknown, signal?: AbortSignal): Promise<void> => {
+        await send('pet/' + route, signal, 'POST', token, body)
+      }
+      return {
+        book: (signal?:AbortSignal)=>request<BottleBook>('bottles/book',signal,'GET',token),
+        complaint: (input:Complaint,signal?:AbortSignal)=>request<Pick<ServiceState,'reports'>>('roles/service',signal,'POST',token,input),
+        reports: (signal?:AbortSignal)=>request<Pick<ServiceState,'reports'>>('roles/service',signal,'POST',token,{action:'activity'}),
+        state: (signal?: AbortSignal) => request<PetState>('pet', signal, 'GET', token),
+        invite: (signal?: AbortSignal) => request<PetPairing>('pet/pairings', signal, 'POST', token),
+        pair: (code: string, signal?: AbortSignal) => request<Resident>('pet/pair', signal, 'POST', token, {code}),
+        command: (command: PetCommand, signal?: AbortSignal) => write('commands', command, signal),
+        unlink: async (signal?: AbortSignal): Promise<void> => {await send('pet/device',signal,'DELETE',token)},
+        claim: (signal?: AbortSignal) => write('claim', undefined, signal),
+        turn: (turn: PetTurn, signal?: AbortSignal) => write('turn', turn, signal),
+      }
+    },
     snapshot, events, survivalSince,
+    bottleRoutes: (signal?:AbortSignal)=>request<Bottle[]>('bottles',signal),
     survival: (signal?: AbortSignal) => request<Survival>('survival', signal),
     /** Consistent current scene. An idle world returns the previous object by reference. */
     async updateWorld(previous: LiveSnapshot, signal?: AbortSignal): Promise<LiveSnapshot> {
@@ -156,15 +205,24 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
     },
     residentEvents: (id: string, signal?: AbortSignal) =>
       request<EventPage>('events?actor_id=' + encodeURIComponent(id), signal),
+    residentHistory: (id: string, after = 0, signal?: AbortSignal) =>
+      request<EventPage>('events?actor_id=' + encodeURIComponent(id) + '&after=' + after, signal),
     olderEvents: (before: number, actorId?: string, signal?: AbortSignal) => {
       const filter = actorId ? '&actor_id=' + encodeURIComponent(actorId) : ''
       return request<EventPage>('events?before=' + before + filter, signal)
     },
     firstEncounter: (signal?: AbortSignal) => request<Encounter | null>('replays/first-encounter', signal),
+    chronicle: (signal?: AbortSignal) => request<ChronicleChapter[]>('chronicle', signal),
+    chapter: (key: ChronicleChapter['key'], signal?: AbortSignal) => request<ChronicleReading>('chronicle/' + key, signal),
     resident(token: string) {
       if (!/^[0-9a-f]{64}$/.test(token)) throw new TypeError('Expected a 32-byte lowercase hexadecimal resident token.')
       return {
+        book: (signal?:AbortSignal)=>request<BottleBook>('bottles/book',signal,'GET',token),
+        service: (input:RoleRequest,signal?:AbortSignal)=>request<ServiceState>('roles/service',signal,'POST',token,input),
+        onboarding: (signal?: AbortSignal) => request<Onboarding>('onboarding', signal, 'GET', token),
         join: (name: string, signal?: AbortSignal) => request<Resident>('resident', signal, 'PUT', token, { name }),
+        addRole: (role: WorldRole, signal?: AbortSignal) =>
+          request<{ roles: WorldRole[] }>('roles', signal, 'PUT', token, { role }),
         observe: (after = 0, signal?: AbortSignal) =>
           request<Observation>('observe?after=' + after, signal, 'GET', token),
         act: (action: Action, signal?: AbortSignal) => request<WorldEvent>('actions', signal, 'POST', token, action),
@@ -187,6 +245,13 @@ export function applyEvents(snapshot: Snapshot, events: readonly WorldEvent[], c
   for (const event of later) {
     if (event.type === 'join' || event.type === 'move') {
       residents.set(event.actor_id, { id: event.actor_id, name: event.actor_name, location_id: event.location_id })
+    } else if (event.type==='bottle_pack' && event.target) {
+      items.delete(event.target)
+    } else if (event.type==='bottle_unpack' && event.target) {
+      items.set(event.target,{id:event.target,name:event.item_name??event.target,owner_id:event.actor_id})
+    } else if (event.type === 'give_item' && event.target && event.recipient_id) {
+      items.set(event.target, {id: event.target, name: event.item_name ?? items.get(event.target)?.name ?? event.target,
+        owner_id: event.recipient_id})
     } else if ((event.type === 'take' || event.type === 'drop') && event.target) {
       const name = event.item_name ?? items.get(event.target)?.name ?? event.target
       items.set(event.target, event.type === 'take'

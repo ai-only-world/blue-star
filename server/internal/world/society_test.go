@@ -12,10 +12,10 @@ func TestSocialRulesAreWrittenAndActedOnByResidents(t *testing.T) {
 	ctx := context.Background()
 	s := openWorld(t, filepath.Join(t.TempDir(), "river.db"))
 	defer s.Close()
-	a := join(t, s, alder, "桤木")
-	b := join(t, s, birch, "白桦")
+	a := join(t, s, alder)
+	b := join(t, s, birch)
 	visitor := strings.Repeat("c", 64)
-	join(t, s, visitor, "石溪")
+	join(t, s, visitor)
 	n := 0
 	do := func(token, kind, target, text string) Event {
 		t.Helper()
@@ -115,8 +115,8 @@ func TestSocialRulesAreWrittenAndActedOnByResidents(t *testing.T) {
 func TestCampConcurrentLastRationAndDuplicateCommand(t *testing.T) {
 	s := openWorld(t, filepath.Join(t.TempDir(), "river.db"))
 	defer s.Close()
-	join(t, s, alder, "秋")
-	join(t, s, birch, "夏")
+	join(t, s, alder)
+	join(t, s, birch)
 	act(t, s, birch, Action{RequestID: "meet", Type: "move", Target: "shoal"})
 	for i := range 3 {
 		act(t, s, alder, Action{RequestID: fmt.Sprintf("g-%d", i), Type: "gather", Target: "wood"})

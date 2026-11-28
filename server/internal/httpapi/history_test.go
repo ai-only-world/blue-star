@@ -20,13 +20,23 @@ func TestEventHistoryAcrossRecentPageBoundary(t *testing.T) {
 	}
 	defer store.Close()
 	alder, birch := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	first, err := store.Join(ctx, alder, "桤木")
-	if err != nil {
-		t.Fatal(err)
+	join := func(token string) world.Resident {
+		t.Helper()
+		onboarding, err := store.Onboard(ctx, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(onboarding.Names) == 0 {
+			t.Fatal("new resident needs an available name")
+		}
+		resident, err := store.Join(ctx, token, onboarding.Names[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resident
 	}
-	if _, err = store.Join(ctx, birch, "白桦"); err != nil {
-		t.Fatal(err)
-	}
+	first := join(alder)
+	join(birch)
 	for i := 3; i <= 56; i++ {
 		token := alder
 		if i == 55 {
@@ -52,6 +62,11 @@ func TestEventHistoryAcrossRecentPageBoundary(t *testing.T) {
 		{"actor_id=" + first.ID, 50, 6, 56, 56, true},
 		{"actor_id=" + first.ID + "&before=56", 50, 5, 54, 5, true},
 		{"actor_id=" + first.ID + "&before=6", 4, 1, 5, 1, false},
+		{"actor_id=" + first.ID + "&after=0", 50, 1, 51, 51, true},
+		{"actor_id=" + first.ID + "&after=51", 4, 52, 56, 56, false},
+		{"actor_id=" + first.ID + "&after=5", 50, 6, 56, 56, false},
+		{"actor_id=" + first.ID + "&after=56", 0, 0, 0, 56, false},
+		{"actor_id=unknown&after=0", 0, 0, 0, 0, false},
 		{"actor_id=unknown&before=999", 0, 0, 0, 999, false},
 		{"actor_id=unknown", 0, 0, 0, 0, false},
 		{"after=54", 2, 55, 56, 56, false},
@@ -79,7 +94,7 @@ func TestEventHistoryAcrossRecentPageBoundary(t *testing.T) {
 			}
 		})
 	}
-	for _, query := range []string{"before=", "before=-1", "before=xa", "before=3&before=2", "after=1&before=4", "after=1&actor_id=r-1", "before=3&actor_id=", "before=3&actor_id=a&actor_id=b"} {
+	for _, query := range []string{"before=", "before=-1", "before=xa", "before=3&before=2", "after=1&before=4", "actor_id=r-1&after=-1", "actor_id=r-1&after=0&after=1", "actor_id=r-1&before=4&after=0", "before=3&actor_id=", "before=3&actor_id=a&actor_id=b"} {
 		t.Run(query, func(t *testing.T) {
 			res := httptest.NewRecorder()
 			h.ServeHTTP(res, httptest.NewRequest("GET", "/api/events?"+query, nil))

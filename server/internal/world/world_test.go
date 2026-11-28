@@ -24,9 +24,17 @@ func openWorld(t *testing.T, path string) *Store {
 	return s
 }
 
-func join(t *testing.T, s *Store, token, name string) Resident {
+func join(t *testing.T, s *Store, token string) Resident {
 	t.Helper()
-	r, err := s.Join(context.Background(), token, name)
+	ctx := context.Background()
+	onboarding, err := s.Onboard(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(onboarding.Names) == 0 {
+		t.Fatal("new resident needs an available name")
+	}
+	r, err := s.Join(ctx, token, onboarding.Names[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,9 +72,13 @@ func TestEncounterSurvivesRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "world.db")
 	s := openWorld(t, path)
 
-	a := join(t, s, alder, "桤木")
-	b := join(t, s, birch, "白桦")
-	if a.LocationID == b.LocationID || a.ID != join(t, s, alder, "桤木").ID {
+	a := join(t, s, alder)
+	b := join(t, s, birch)
+	returning, err := s.Join(ctx, alder, a.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.LocationID == b.LocationID || a.ID != returning.ID {
 		t.Fatal("join must give distinct birthplaces and retain a returning identity")
 	}
 	start := observe(t, s, alder, 0)
@@ -85,7 +97,7 @@ func TestEncounterSurvivesRestart(t *testing.T) {
 	if retried := act(t, s, alder, take); retried.ID != taken.ID {
 		t.Fatal("retry created a second action")
 	}
-	_, err := s.Act(ctx, alder, Action{RequestID: take.RequestID, Type: "say", Text: "与第一次不同"})
+	_, err = s.Act(ctx, alder, Action{RequestID: take.RequestID, Type: "say", Text: "与第一次不同"})
 	wantErrorCode(t, err, "conflict")
 	act(t, s, alder, Action{RequestID: "walk-over", Type: "move", Target: b.LocationID})
 	said := act(t, s, alder, Action{RequestID: "speak-nearby", Type: "say", Text: "上游的水浅一些。"})
@@ -126,8 +138,8 @@ func TestOneItemHasOneHolder(t *testing.T) {
 	ctx := context.Background()
 	s := openWorld(t, filepath.Join(t.TempDir(), "world.db"))
 	defer s.Close()
-	a := join(t, s, alder, "桤木")
-	join(t, s, birch, "白桦")
+	a := join(t, s, alder)
+	join(t, s, birch)
 	act(t, s, birch, Action{RequestID: "walk-over", Type: "move", Target: a.LocationID})
 	item := observe(t, s, alder, 0).Items[0]
 	var group sync.WaitGroup
@@ -167,8 +179,8 @@ func TestPublicEventPages(t *testing.T) {
 	ctx := context.Background()
 	s := openWorld(t, filepath.Join(t.TempDir(), "world.db"))
 	defer s.Close()
-	speaker := join(t, s, alder, "桤木")
-	join(t, s, birch, "白桦")
+	speaker := join(t, s, alder)
+	join(t, s, birch)
 	act(t, s, birch, Action{RequestID: "meet", Type: "move", Target: speaker.LocationID})
 	snap, err := s.Snapshot(ctx)
 	if err != nil {

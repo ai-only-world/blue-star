@@ -4,9 +4,14 @@ import { request, expect, type APIRequestContext } from '@playwright/test'
 export const greeting = '上游的岩石露出水面，要去浅滩看看吗？'
 export const reply = '我听见了，咱们带上柳枝出发。'
 
-export async function join(api: APIRequestContext, name: string) {
+export async function join(api: APIRequestContext) {
   const headers = { Authorization: 'Bearer ' + randomBytes(32).toString('hex') }
-  const response = await api.put('/api/resident', { headers, data: { name } })
+  const onboarding = await api.get('/api/onboarding', { headers })
+  await expect(onboarding).toBeOK()
+  const { resident, names } = await onboarding.json()
+  expect(resident).toBeNull()
+  expect(names.length).toBeGreaterThan(0)
+  const response = await api.put('/api/resident', { headers, data: { name: names[0] } })
   await expect(response).toBeOK()
   return { headers, resident: await response.json() }
 }
@@ -14,8 +19,8 @@ export async function join(api: APIRequestContext, name: string) {
 export default async function seedWorld() {
   const api = await request.newContext({ baseURL: 'http://127.0.0.1:18182' })
   try {
-    const scout = await join(api, '松石')
-    const listener = await join(api, '柳叶')
+    const scout = await join(api)
+    const listener = await join(api)
     const act = async (actor: typeof scout, type: string, detail: { text?: string; target?: string }) => {
       const response = await api.post('/api/actions', {
         headers: actor.headers, data: { request_id: randomUUID(), type, ...detail },

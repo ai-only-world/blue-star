@@ -506,7 +506,7 @@ export class ValleyDirector {
         strength,
       )
     }
-    if (!this.userOrbit) {
+    if (!this.userOrbit || this.displayed?.selectedResidentId) {
       const { center, distance, direction } = this.cameraGoal()
       const smoothing = this.reduced.matches ? 1 : 1 - Math.exp(-dt * 4.4)
       target.copy(center).sub(this.controls.target).multiplyScalar(smoothing)

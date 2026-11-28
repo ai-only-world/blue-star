@@ -1,3 +1,4 @@
+import os
 import json
 from pathlib import Path
 import stat
@@ -7,16 +8,22 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from model import DecisionError, Model
-from run import HTTPProblem, Resident, request, resident_state
+from run import HTTPProblem, IdentityError, Resident, request, resident_state
 
 
 class PrivateWorld:
-    def __init__(self):
+    def __init__(self, offered='澄汀'):
         self.events, self.received, self.cursors = {}, [], []
+        self.offered, self.resident = offered, None
 
     def request(self, url, method, token, body=None):
+        if url.endswith('/api/onboarding'):
+            return {'resident': self.resident, 'names': [] if self.resident else [self.offered]}
         if url.endswith('/api/resident'):
-            return {'id': 'r-1'}
+            if body['name'] != self.offered or self.resident:
+                raise AssertionError('Unexpected registration')
+            self.resident = {'id': 'r-1', 'name': self.offered, 'location_id': 'shoal'}
+            return self.resident
         if '/api/observe?after=' in url:
             after = int(url.split('after=')[-1])
             self.cursors.append(after)
@@ -32,6 +39,43 @@ class PrivateWorld:
 
 
 class TestResident(unittest.TestCase):
+    def test_lost_join_response_recovers_same_identity_under_local_alias(self):
+        world = PrivateWorld()
+
+        def interrupted(*args):
+            response = world.request(*args)
+            if args[0].endswith('/api/resident'):
+                raise TimeoutError('join response lost')
+            return response
+
+        with tempfile.TemporaryDirectory() as tmp:
+            args = (Path(tmp), 'http://world', '我的存档')
+            with resident_state(*args) as (path, state):
+                with self.assertRaises(TimeoutError):
+                    Resident(path, state, None, interrupted).enter_world()
+            with resident_state(*args) as (path, state):
+                resident = Resident(path, state, None, world.request)
+                resident.enter_world()
+                self.assertEqual(state['name'], world.offered)
+                self.assertEqual(state['resident_id'], 'r-1')
+                self.assertEqual(resident.profile['name'], world.offered)
+                world.resident = None
+                with self.assertRaises(IdentityError):
+                    Resident(path, state, None, world.request).enter_world()
+
+    def test_taken_name_refreshes_candidates(self):
+        world = PrivateWorld()
+        def contested(url, method, token, body=None):
+            if url.endswith('/api/resident') and body['name'] == '澄汀':
+                world.offered = '山禾'
+                raise HTTPProblem(409, 'conflict', '名字已被占用')
+            return world.request(url, method, token, body)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with resident_state(Path(tmp), 'http://world', '存档') as (path, state):
+                Resident(path, state, None, contested).enter_world()
+                self.assertEqual(state['name'], '山禾')
+
     def test_crash_after_commit_reuses_original_request_and_preserves_unheard_cursor(self):
         world = PrivateWorld()
         calls = []
@@ -52,7 +96,8 @@ class TestResident(unittest.TestCase):
                 first = Resident(path, state, decide, flaky)
                 self.assertRaises(TimeoutError, first.turn)
                 self.assertEqual(json.loads(path.read_text())['cursor'], 0)
-                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                if os.name != 'nt':
+                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
             with resident_state(*args) as (path, state):
                 second = Resident(path, state, decide, world.request)
                 second.turn()
@@ -88,11 +133,11 @@ class TestResident(unittest.TestCase):
                 with resident_state(Path(tmp), 'http://world', name) as (path, state):
                     resident = Resident(path, state,
                         lambda p, o, m: ({'type':'say','text':p['name']}, {'journal': p['name']}),
-                        PrivateWorld().request)
+                        PrivateWorld('汀' + name).request)
                     resident.turn()
             states = [json.loads(p.read_text()) for p in Path(tmp).rglob('state.json')]
             self.assertNotEqual(states[0]['token'], states[1]['token'])
-            self.assertEqual({s['memory']['journal'] for s in states}, {'一','二'})
+            self.assertEqual({s['memory']['journal'] for s in states}, {'汀一','汀二'})
 
 
 class TestModel(unittest.TestCase):

@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-const eventSelect = `SELECT e.id,e.kind,e.actor_id,r.name,e.location_id,e.text,e.at,e.target,e.item_name,COALESCE(details.day,0)
+const eventSelect = `SELECT e.id,e.kind,e.actor_id,r.name,e.location_id,e.text,e.at,e.target,e.item_name,COALESCE(details.day,0),CASE WHEN e.kind='give_item' THEN details.request_text ELSE '' END
 	FROM events e JOIN residents r ON r.id=e.actor_id LEFT JOIN survival_events details ON details.event_id=e.id`
 
 type scanner interface{ Scan(...any) error }
 
 func scanEvent(row scanner) (Event, error) {
 	var e Event
-	err := row.Scan(&e.ID, &e.Type, &e.ActorID, &e.ActorName, &e.LocationID, &e.Text, &e.At, &e.Target, &e.ItemName, &e.Day)
+	err := row.Scan(&e.ID, &e.Type, &e.ActorID, &e.ActorName, &e.LocationID, &e.Text, &e.At, &e.Target, &e.ItemName, &e.Day, &e.RecipientID)
 	return e, err
 }
 
@@ -112,9 +112,9 @@ func (s *Store) Events(ctx context.Context, after int64) (Page, error) {
 	return readPage(ctx, tx, after, "")
 }
 
-// EventHistory reads backward over the primary key or the (actor_id,id) index.
-// With no upper bound the actor's recent page retains its newest-event cursor.
-func (s *Store) EventHistory(ctx context.Context, actorID string, before *int64) (Page, error) {
+// EventHistory returns chronological rows on either side of an exclusive cursor.
+// Without a cursor, it returns the most recent page.
+func (s *Store) EventHistory(ctx context.Context, actorID string, before, after *int64) (Page, error) {
 	var page Page
 	var predicates []string
 	var args []any
@@ -122,13 +122,17 @@ func (s *Store) EventHistory(ctx context.Context, actorID string, before *int64)
 		predicates = append(predicates, "e.actor_id=?")
 		args = append(args, actorID)
 	}
-	if before != nil {
-		if *before < 0 {
+	bound, predicate, order := before, "e.id<?", " ORDER BY e.id DESC"
+	if after != nil {
+		bound, predicate, order = after, "e.id>?", " ORDER BY e.id ASC"
+	}
+	if bound != nil {
+		if *bound < 0 {
 			return page, invalid("游标不能为负数。")
 		}
-		predicates = append(predicates, "e.id<?")
-		args = append(args, *before)
-		page.Cursor = *before
+		predicates = append(predicates, predicate)
+		args = append(args, *bound)
+		page.Cursor = *bound
 	}
 	where := ""
 	if len(predicates) > 0 {
@@ -139,7 +143,7 @@ func (s *Store) EventHistory(ctx context.Context, actorID string, before *int64)
 		return page, err
 	}
 	defer tx.Rollback()
-	events, err := queryEvents(ctx, tx, where+" ORDER BY e.id DESC LIMIT 51", args...)
+	events, err := queryEvents(ctx, tx, where+order+" LIMIT 51", args...)
 	if err != nil {
 		return page, err
 	}
@@ -147,7 +151,9 @@ func (s *Store) EventHistory(ctx context.Context, actorID string, before *int64)
 		events = events[:50]
 		page.HasMore = true
 	}
-	slices.Reverse(events)
+	if after == nil {
+		slices.Reverse(events)
+	}
 	page.Events = events
 	if len(events) > 0 {
 		page.Cursor = events[0].ID
@@ -185,11 +191,20 @@ func (s *Store) Observe(ctx context.Context, token string, after int64) (Observa
 	if o.Self, err = residentFor(ctx, tx, token); err != nil {
 		return o, err
 	}
-	place, ok := s.rules.byID[o.Self.LocationID]
+	return s.observeResident(ctx, tx, o.Self, after)
+}
+
+func (s *Store) observeResident(ctx context.Context, tx *sql.Tx, r Resident, after int64) (Observation, error) {
+	o := Observation{Self: r}
+	var err error
+	place, ok := s.rules.byID[r.LocationID]
 	if !ok {
 		return o, errors.New("resident's location missing")
 	}
 	o.Location = place
+	if o.Bottles, err = s.nearbyBottles(ctx, tx, r); err != nil {
+		return o, err
+	}
 	if o.Nearby, err = queryResidents(ctx, tx, " WHERE location_id=? AND id<>?", o.Location.ID, o.Self.ID); err != nil {
 		return o, err
 	}

@@ -9,16 +9,12 @@ export function useObservatory() {
   const live = shallowRef<LiveSnapshot | null>(null)
   const liveEvent = shallowRef<WorldEvent | null>(null)
   const status = ref<'loading' | 'ready' | 'offline'>('loading')
-  const replayStatus = ref<'loading' | 'ready' | 'empty' | 'error'>('loading')
-  const available = shallowRef<Encounter | null>(null)
   const replay = usePlayback()
   const mode = computed(() => replay.clip.value ? 'replay' as const : 'live' as const)
   const world = computed(() => replay.world.value ?? live.value)
   const event = computed(() => mode.value === 'replay' ? replay.event.value : liveEvent.value)
   const transition = computed(() => mode.value === 'replay' ? replay.transition.value : liveEvent.value !== null)
   let polling: AbortController | undefined
-  let recording: AbortController | undefined
-  let recordingChanged = false
   let timer: number | undefined
   let showTimer: number | undefined
   let lastSnapshotAt = 0
@@ -39,43 +35,6 @@ export function useObservatory() {
     showTimer = window.setTimeout(snapToLive, showingTime(latest))
   }
 
-  async function loadReplay() {
-    if (recording) {
-      recordingChanged = true
-      return
-    }
-    const controller = new AbortController()
-    recording = controller
-    if (!available.value) replayStatus.value = 'loading'
-    const timeout = window.setTimeout(() => controller.abort(), 10000)
-    try {
-      const clip = await client.firstEncounter(controller.signal)
-      if (recording !== controller) return
-      available.value = clip
-      replayStatus.value = clip ? 'ready' : 'empty'
-    } catch {
-      if (recording === controller && !available.value) replayStatus.value = 'error'
-    } finally {
-      window.clearTimeout(timeout)
-      if (recording === controller) {
-        recording = undefined
-        if (recordingChanged) {
-          recordingChanged = false
-          void loadReplay()
-        }
-      }
-    }
-  }
-
-  function refreshRecordingOnUpdate(events: WorldEvent[]) {
-    const clip = available.value
-    if (!clip) {
-      if (events.some(e => e.type === 'say') || replayStatus.value === 'error') void loadReplay()
-    } else if (clip.events.filter(e => e.id > clip.encounter_event_id).length < 16 && events.length) {
-      void loadReplay()
-    }
-  }
-
   async function sync() {
     if (polling || document.hidden) return
     window.clearTimeout(timer)
@@ -89,22 +48,14 @@ export function useObservatory() {
       const next = full ? await client.snapshot(controller.signal) : await client.updateWorld(previous, controller.signal)
       if (polling !== controller) return
       const reset = previous && (next.cursor < previous.cursor || next.survival.clock.tick < previous.survival.clock.tick)
-      if (reset) {
-        replay.exit()
-        recording?.abort()
-        recording = undefined
-        recordingChanged = false
-        available.value = null
-      }
+      if (reset) replay.exit()
       live.value = next
       if (full || reset) {
         lastSnapshotAt = Date.now()
         snapToLive()
-        void loadReplay()
       } else if (next.cursor > previous.cursor) {
         const recent = next.events.filter(event => event.id > previous.cursor)
         highlightLatest(recent)
-        refreshRecordingOnUpdate(recent)
       }
       status.value = 'ready'
     } catch {
@@ -119,11 +70,9 @@ export function useObservatory() {
     }
   }
 
-  function startReplay() {
-    if (available.value) {
-      snapToLive()
-      replay.start(available.value)
-    }
+  function startReplay(clip: Encounter) {
+    snapToLive()
+    replay.start(clip)
   }
   function goLive() {
     replay.exit()
@@ -147,13 +96,11 @@ export function useObservatory() {
   onUnmounted(() => {
     document.removeEventListener('visibilitychange', visibility)
     pausePolling()
-    recording?.abort()
-    recording = undefined
   })
 
   return {
-    world, live, event, transition, mode, status, replayStatus,
+    world, live, event, transition, mode, status,
     playing: replay.playing, position: replay.position, steps: replay.steps,
-    startReplay, togglePlay: replay.togglePlay, seek: replay.seek, goLive, sync, loadReplay,
+    startReplay, togglePlay: replay.togglePlay, seek: replay.seek, goLive, sync,
   }
 }

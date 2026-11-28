@@ -28,7 +28,11 @@ type apiError struct {
 
 func (e apiError) Error() string { return e.message }
 
-func New(store *world.Store) http.Handler {
+func New(store *world.Store) http.Handler { return NewWithOperations(store, nil) }
+func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
+	if ops != nil {
+		ops.worldID = store.OperationsID()
+	}
 	mux := http.NewServeMux()
 	register := func(path, method string, public bool, f endpoint) {
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
@@ -86,12 +90,25 @@ func New(store *world.Store) http.Handler {
 	register("/api/replays/first-encounter", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.FirstEncounter(r.Context())
 	})
+	register("/api/chronicle", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.Chronicle(r.Context(), "")
+	})
+	register("/api/chronicle/{chapter}", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		chapters, err := store.Chronicle(r.Context(), r.PathValue("chapter"))
+		if err != nil {
+			return nil, err
+		}
+		if len(chapters) == 0 {
+			return nil, apiError{404, "not_found", "编年史中还没有这一章。"}
+		}
+		return chapters[0], nil
+	})
 	register("/api/events", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		query := r.URL.Query()
 		var actorID string
 		if ids, ok := query["actor_id"]; ok {
-			if len(ids) != 1 || ids[0] == "" || query.Has("after") {
-				return nil, apiError{400, "invalid", "actor_id 和 after 只能指定一项，actor_id 应为单个居民 ID。"}
+			if len(ids) != 1 || ids[0] == "" {
+				return nil, apiError{400, "invalid", "actor_id 应为单个居民 ID。"}
 			}
 			actorID = ids[0]
 		}
@@ -103,16 +120,47 @@ func New(store *world.Store) http.Handler {
 			if err != nil {
 				return nil, err
 			}
-			return store.EventHistory(r.Context(), actorID, &before)
+			return store.EventHistory(r.Context(), actorID, &before, nil)
 		}
-		if actorID != "" {
-			return store.EventHistory(r.Context(), actorID, nil)
+		if actorID != "" && !query.Has("after") {
+			return store.EventHistory(r.Context(), actorID, nil, nil)
 		}
 		after, err := cursor(r)
 		if err != nil {
 			return nil, err
 		}
+		if actorID != "" {
+			return store.EventHistory(r.Context(), actorID, nil, &after)
+		}
 		return store.Events(r.Context(), after)
+	})
+	register("/api/onboarding", http.MethodGet, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		token, err := bearer(r)
+		if err != nil {
+			return nil, err
+		}
+		state, err := store.Onboard(r.Context(), token)
+		if err == nil && state.Resident != nil {
+			state.Roles = ops.roles(r.Context(), *state.Resident, state.Roles)
+		}
+		return state, err
+	})
+	register("/api/roles", http.MethodPut, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		token, err := bearer(r)
+		if err != nil {
+			return nil, err
+		}
+		var input struct {
+			Role string `json:"role"`
+		}
+		if err := readJSON(w, r, &input); err != nil {
+			return nil, err
+		}
+		roles, err := store.AddRole(r.Context(), token, input.Role)
+		if err != nil {
+			return nil, err
+		}
+		return map[string][]string{"roles": roles}, nil
 	})
 	register("/api/resident", http.MethodPut, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		token, err := bearer(r)
@@ -149,6 +197,8 @@ func New(store *world.Store) http.Handler {
 		}
 		return store.Act(r.Context(), token, action)
 	})
+	registerOperations(store, ops, register)
+	registerPet(store, register)
 	return mux
 }
 
@@ -208,6 +258,8 @@ func writeError(w http.ResponseWriter, err error) {
 		switch input.Code {
 		case "unauthorized":
 			e.status = 401
+		case "forbidden":
+			e.status = 403
 		case "conflict":
 			e.status = 409
 		}

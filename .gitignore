@@ -13,3 +13,4 @@ data/
 .env
 .env.*
 !.env.example
+/desktop/release/

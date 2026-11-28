@@ -1,0 +1,97 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
+import { client, type Location, type Resident } from '../world'
+import type { Bottle } from '@blue-star/world-sdk'
+const props = defineProps<{ locations: Location[]; residents: Resident[] }>()
+const name = (id: string) => props.locations.find((l) => l.id === id)?.name ?? id
+const resident = (id: string) => props.residents.find((r) => r.id === id)?.name ?? id
+const verbs: Record<string, string> = {
+  bottle_cast: '投瓶',
+  bottle_pick: '捡起',
+  bottle_release: '放流',
+  bottle_note: '续写',
+  bottle_swap: '换物',
+  bottle_carry: '携带经过',
+}
+const bottles = ref<Bottle[]>([]),
+  error = ref(false),
+  loaded = ref(false)
+let timer: number | undefined, request: AbortController | undefined
+async function refresh() {
+  if (request) return
+  const current = new AbortController()
+  request = current
+  const timeout = window.setTimeout(() => current.abort(), 8000)
+  try {
+    bottles.value = await client.bottleRoutes(current.signal)
+    error.value = false
+    loaded.value = true
+  } catch {
+    error.value = true
+  } finally {
+    clearTimeout(timeout)
+    request = undefined
+  }
+}
+onMounted(() => {
+  void refresh()
+  timer = window.setInterval(() => {
+    if (!document.hidden) void refresh()
+  }, 8000)
+})
+onUnmounted(() => {
+  clearInterval(timer)
+  request?.abort()
+})
+</script>
+<template>
+  <p v-if="error" class="drawer-empty" role="status">
+    河上行程暂时无法读取。<button class="inline-action" @click="refresh">重试</button>
+  </p>
+  <p v-else-if="!loaded" class="drawer-empty">正在查看河岸…</p>
+  <p v-else-if="!bottles.length" class="drawer-empty">
+    河上还没有漂流瓶。让自己的居民写张字条，或带一件物件去河岸放流。
+  </p>
+  <article v-for="b in bottles" :key="b.id" class="river-letter">
+    <h3>{{ resident(b.creator) }}的漂流瓶</h3>
+    <p>{{ b.phase === 'held' ? '由' + resident(b.holder ?? '') + '携带' : '漂至' }} · {{ name(b.place) }}</p>
+    <p v-if="b.route?.length">{{ b.route.map(name).join(' → ') }}</p>
+    <ol>
+      <li v-for="(stop, i) in b.stops" :key="i">
+        <span>第 {{ stop.day }} 天 · {{ name(stop.place) }}</span
+        ><b>{{ stop.name }} · {{ verbs[stop.verb] ?? stop.verb }}</b>
+      </li>
+    </ol>
+  </article>
+</template>
+<style scoped>
+.river-letter {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.river-letter h3 {
+  font: 600 20px var(--serif);
+  margin: 0;
+  color: var(--ivory);
+}
+.river-letter p,
+.river-letter li span {
+  color: #c8d2c0;
+  font-size: 13px;
+}
+.river-letter ol {
+  list-style: none;
+  border-left: 1px solid #778871;
+  margin: 12px 0 0 3px;
+  padding-left: 14px;
+}
+.river-letter li {
+  display: grid;
+  gap: 4px;
+  margin-top: 9px;
+}
+.river-letter li b {
+  font-size: 14px;
+  font-weight: 500;
+}
+</style>

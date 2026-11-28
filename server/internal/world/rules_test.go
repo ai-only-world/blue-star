@@ -45,8 +45,8 @@ func TestRulesPinnedOnCreation(t *testing.T) {
 	// Open uses the standard Day One template; an existing save must ignore it.
 	s := openWorld(t, path)
 	defer s.Close()
-	a := join(t, s, alder, "A")
-	b := join(t, s, birch, "B")
+	a := join(t, s, alder)
+	b := join(t, s, birch)
 	if a.LocationID != "hill" || b.LocationID != "ford" {
 		t.Fatalf("spawn cycle: %+v %+v", a, b)
 	}
@@ -65,7 +65,7 @@ func TestRulesPinnedOnCreation(t *testing.T) {
 func TestUpgradeUsesOriginalItemPosition(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "world.db")
 	s := openWorld(t, path)
-	a := join(t, s, alder, "A")
+	a := join(t, s, alder)
 	first := observe(t, s, alder, 0).Items[0]
 	act(t, s, alder, Action{RequestID: "pick", Type: "take", Target: first.ID})
 	act(t, s, alder, Action{RequestID: "move", Type: "move", Target: "bend"})

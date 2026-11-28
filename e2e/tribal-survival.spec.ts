@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { join } from './seed'
 
 test('观察站呈现当地产生的营地、部落和居民约定', async ({ page, request }) => {
-  const founder = await join(request, '舟禾')
+  const founder = await join(request)
   const observation = await request.get('/api/observe', { headers: founder.headers })
   await expect(observation).toBeOK()
   const { location } = await observation.json()
@@ -37,7 +37,20 @@ test('观察站呈现当地产生的营地、部落和居民约定', async ({ pa
   await expect(panel.getByText(agreement, { exact: true })).toBeVisible()
 
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '回看首次相遇' }).click()
+  await page.setViewportSize({width:390,height:844})
+  await page.getByRole('button', { name: 'AI世界编年史' }).click()
+  const book = page.getByRole('dialog', { name: 'AI世界编年史' })
+  await book.getByRole('button', { name:'蓝星第一天', exact:true }).click()
+  await book.getByRole('button', { name:'河边有了营地', exact:true }).click()
+  await expect(book.getByRole('listitem')).toHaveCount(3)
+  await expect(book.getByRole('listitem').last()).toContainText('营地已建成')
+  await book.getByRole('button', { name:/下一章.*部落的第一条约定/ }).click()
+  await expect(book.getByRole('article')).toContainText(agreement)
+  await expect(book.getByRole('article')).toContainText(tribe)
+  await book.getByRole('button', { name:'世界大纲', exact:true }).click()
+  await book.getByRole('button', { name:'蓝星第一天', exact:true }).click()
+  await book.getByRole('button', { name:'一句话有了听众', exact:true }).click()
+  await book.getByRole('button', { name:'观看相遇现场', exact:true }).click()
   await expect(page.getByLabel('蓝星时间', { exact: true })).toBeHidden()
   await expect(page.getByRole('button', { name: '营地与部落', exact: true })).toBeHidden()
   await page.getByRole('button', { name: '返回实时' }).click()

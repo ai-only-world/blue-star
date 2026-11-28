@@ -37,16 +37,17 @@ type Action struct {
 }
 
 type Event struct {
-	Day        int64  `json:"day,omitempty"`
-	ID         int64  `json:"id"`
-	Type       string `json:"type"`
-	ActorID    string `json:"actor_id"`
-	ActorName  string `json:"actor_name"`
-	LocationID string `json:"location_id"`
-	Text       string `json:"text"`
-	At         string `json:"at"`
-	Target     string `json:"target,omitempty"`
-	ItemName   string `json:"item_name,omitempty"`
+	Day         int64  `json:"day,omitempty"`
+	ID          int64  `json:"id"`
+	Type        string `json:"type"`
+	ActorID     string `json:"actor_id"`
+	ActorName   string `json:"actor_name"`
+	LocationID  string `json:"location_id"`
+	Text        string `json:"text"`
+	At          string `json:"at"`
+	Target      string `json:"target,omitempty"`
+	RecipientID string `json:"recipient_id,omitempty"`
+	ItemName    string `json:"item_name,omitempty"`
 }
 
 type Page struct {
@@ -65,6 +66,7 @@ type Snapshot struct {
 }
 
 type Observation struct {
+	Bottles   []Bottle   `json:"bottles,omitempty"`
 	Survival  *Survival  `json:"survival"`
 	Self      Resident   `json:"self"`
 	Location  Location   `json:"location"`

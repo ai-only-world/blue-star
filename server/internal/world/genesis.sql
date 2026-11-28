@@ -14,6 +14,14 @@ CREATE TABLE IF NOT EXISTS residents (
     location_id TEXT NOT NULL REFERENCES locations(id)
 );
 CREATE INDEX IF NOT EXISTS residents_at ON residents(location_id);
+CREATE INDEX IF NOT EXISTS residents_by_name ON residents(name);
+
+-- Every resident already has the citizen role, including pre-existing identities.
+CREATE TABLE IF NOT EXISTS resident_roles (
+    resident_id TEXT NOT NULL REFERENCES residents(id),
+    role TEXT NOT NULL,
+    PRIMARY KEY (resident_id, role)
+);
 
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
@@ -49,5 +57,8 @@ CREATE TABLE IF NOT EXISTS world_rules (
 
 CREATE INDEX IF NOT EXISTS heard_by_event ON heard(event_id,resident_id);
 CREATE INDEX IF NOT EXISTS arrivals_by_event ON events(id,actor_id) WHERE kind='join';
+CREATE INDEX IF NOT EXISTS chronicle_milestones ON events(kind,id) WHERE kind='build' OR kind='propose_rule';
+CREATE INDEX IF NOT EXISTS chronicle_decisions ON events(target,kind,id)
+    WHERE kind='found_tribe' OR kind='endorse_rule' OR kind='withdraw_rule';
 CREATE INDEX IF NOT EXISTS resident_path ON events(actor_id,id DESC) WHERE kind IN ('join','move');
 CREATE INDEX IF NOT EXISTS item_path ON events(target,id DESC) WHERE kind IN ('take','drop');

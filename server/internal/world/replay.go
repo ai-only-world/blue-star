@@ -70,8 +70,9 @@ func (s *Store) itemsAt(ctx context.Context, tx *sql.Tx, cursor int64) ([]SceneI
 	}
 	for i := range items {
 		var kind, actor, place string
-		err := tx.QueryRowContext(ctx, `SELECT kind,actor_id,location_id FROM events
-			WHERE target=? AND id<=? AND kind IN ('take','drop') ORDER BY id DESC LIMIT 1`,
+		err := tx.QueryRowContext(ctx, `SELECT e.kind,CASE WHEN e.kind='give_item' THEN d.request_text ELSE e.actor_id END,e.location_id
+			FROM events e LEFT JOIN survival_events d ON d.event_id=e.id
+			WHERE e.target=? AND e.id<=? AND e.kind IN ('take','drop','give_item','bottle_pack','bottle_unpack') ORDER BY e.id DESC LIMIT 1`,
 			items[i].ID, cursor).Scan(&kind, &actor, &place)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
@@ -79,13 +80,17 @@ func (s *Store) itemsAt(ctx context.Context, tx *sql.Tx, cursor int64) ([]SceneI
 		if err != nil {
 			return nil, err
 		}
-		if kind == "take" {
+		if kind == "bottle_pack" {
+			items[i].OwnerID, items[i].LocationID = "", ""
+			continue
+		}
+		if kind != "drop" {
 			items[i].LocationID, items[i].OwnerID = "", actor
 		} else {
 			items[i].LocationID, items[i].OwnerID = place, ""
 		}
 	}
-	return items, nil
+	return slices.DeleteFunc(items, func(i SceneItem) bool { return i.OwnerID == "" && i.LocationID == "" }), nil
 }
 
 // FirstEncounter locates the first speech with a witness, never a monologue.
@@ -98,7 +103,7 @@ func (s *Store) FirstEncounter(ctx context.Context) (*FirstEncounterClip, error)
 	defer tx.Rollback()
 
 	var clip FirstEncounterClip
-	err = tx.QueryRowContext(ctx, "SELECT event_id FROM heard ORDER BY event_id LIMIT 1").Scan(&clip.EncounterEventID)
+	err = tx.QueryRowContext(ctx, firstHeardEvent).Scan(&clip.EncounterEventID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

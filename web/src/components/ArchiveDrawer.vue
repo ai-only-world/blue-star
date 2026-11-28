@@ -3,8 +3,10 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from
 import { client, type Snapshot, type WorldEvent } from '../world'
 import HudIcon from './HudIcon.vue'
 import BodyMeters from './BodyMeters.vue'
+import ResidentHistory from './ResidentHistory.vue'
+import BottleRoutes from './BottleRoutes.vue'
 import SocietyLedger from './SocietyLedger.vue'
-import { panelNames, type Panel, actionLabel, actionGroup, goodLabels, packContents } from './survivalLabels'
+import { panelNames, type Panel, actionLabel, actionGroup, chronicleTitle, goodLabels, journalTime, packContents } from './survivalLabels'
 const props = defineProps<{
   panel: Panel | null; world: Snapshot | null; replay: boolean;
   activePlace: string | null; activeResident: string | null
@@ -13,6 +15,9 @@ const emit = defineEmits<{
   close: []; place: [id: string]; resident: [id: string]; panel: [panel: Panel]
 }>()
 const dialog = ref<HTMLDialogElement>()
+const historyBack = ref<HTMLButtonElement>()
+const historyResident = computed(() => typeof props.panel === 'object' ? props.panel?.history : undefined)
+const title = computed(() => typeof props.panel === 'string' ? panelNames[props.panel] : (historyResident.value?.name ?? '居民') + '的经历')
 const actor = ref('')
 const journal = shallowReactive(new Map<number, WorldEvent>())
 let before = 0
@@ -25,7 +30,6 @@ const group = ref('')
 const groupNames = { travel:'行走与交流', survival:'采集与生存', camp:'营建与物资', tribe:'部落与约定' }
 const survival = computed(() => props.replay ? undefined : props.world?.survival)
 const bodyById = computed(() => new Map(survival.value?.bodies.map(b => [b.resident_id, b])))
-const format = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 const locations = computed(() => props.world?.locations ?? [])
 const residents = computed(() => props.world?.residents ?? [])
 const siteRows = computed(() => locations.value.map(place => ({
@@ -88,6 +92,10 @@ watch(() => props.panel, async (panel, previous) => {
   if (!panel) { dialog.value?.close(); return }
   await nextTick()
   if (!dialog.value?.open) dialog.value?.showModal()
+  if (typeof panel === 'object') historyBack.value?.focus()
+  else if (panel === 'residents' && previous && typeof previous === 'object') {
+    dialog.value?.querySelector<HTMLButtonElement>('[data-history="' + CSS.escape(previous.history.id) + '"]')?.focus()
+  }
 })
 watch([actor, () => props.panel, () => props.replay, () => props.world],
   ([id, panel, replay, world], [oldId, oldPanel, oldReplay, oldWorld]) => {
@@ -123,16 +131,18 @@ function backdrop(e: MouseEvent) {
 </script>
 
 <template>
-  <dialog ref="dialog" class="archive" :aria-label="panelNames[panel ?? 'places']" @cancel.prevent="emit('close')" @click="backdrop">
+  <dialog ref="dialog" class="archive" :aria-label="title" @cancel.prevent="emit('close')" @click="backdrop">
     <div class="archive-head flex items-center justify-between">
-      <span class="archive-kicker"><i class="mode-dot" :class="{amber:replay}"/>{{ replay ? '历史回放' : '世界现场' }}</span>
+      <button v-if="historyResident" ref="historyBack" class="archive-kicker history-back" @click="emit('panel','residents')"><HudIcon name="back"/>居民名录</button>
+      <span v-else class="archive-kicker"><i class="mode-dot" :class="{amber:replay}"/>{{ replay ? chronicleTitle : '世界现场' }}</span>
       <button class="circle-action" aria-label="关闭面板" autofocus @click="emit('close')"><HudIcon name="close" /></button>
     </div>
-    <h2>{{ panelNames[panel ?? 'places'] }}</h2>
-    <div class="drawer-tabs flex" aria-label="观察面板">
+    <h2>{{ title }}</h2>
+    <ResidentHistory v-if="historyResident" :key="historyResident.id" :resident-id="historyResident.id" :locations="locations" />
+    <div v-if="!historyResident" class="drawer-tabs flex" aria-label="观察面板">
       <button v-for="(label, id) in labels" :key="id" :aria-pressed="panel === id" @click="emit('panel', id)">{{ label }}</button>
     </div>
-    <section class="archive-scroll">
+    <section v-if="!historyResident" class="archive-scroll">
       <p v-if="!world" class="drawer-empty">正在等候世界数据。</p>
       <template v-else-if="panel === 'places'">
         <article v-for="{place, ecology, camp} in siteRows" :key="place.id" class="site-folio">
@@ -151,6 +161,7 @@ function backdrop(e: MouseEvent) {
         </template>
         </article>
       </template>
+      <BottleRoutes v-else-if="panel==='bottles' && !replay" :residents="residents" :locations="locations"/>
       <template v-else-if="panel === 'society'">
         <SocietyLedger v-if="survival" :world="world" :survival="survival" @inspect-place="emit('place',$event)" @inspect-resident="emit('resident',$event)" />
         <p v-else class="drawer-empty">等待营地和部落记录。</p>
@@ -164,7 +175,10 @@ function backdrop(e: MouseEvent) {
           <HudIcon class="row-arrow" name="arrow"/>
         </button>
         <BodyMeters v-if="bodyById.get(r.id)" :body="bodyById.get(r.id)!" />
-        <p class="folio-pack"><HudIcon name="item"/>{{inventory(r.id).join('、') || '双手空空'}}</p>
+        <div class="folio-footer">
+          <p class="folio-pack"><HudIcon name="item"/>{{inventory(r.id).join('、') || '双手空空'}}</p>
+          <button class="folio-history" :data-history="r.id" :aria-label="'查看' + r.name + '的经历'" @click="emit('panel',{ history: r })"><HudIcon name="journal"/>经历</button>
+        </div>
         </article>
       </template>
       <template v-else-if="panel === 'events'">
@@ -172,7 +186,7 @@ function backdrop(e: MouseEvent) {
         <label class="filter event-category"><span>行动种类</span><select v-model="group" aria-label="按行动种类筛选"><option value="">全部行动</option><option v-for="(label, id) in groupNames" :key="id" :value="id">{{label}}</option></select></label>
         <p v-if="!entries.length && !loading && !failed" class="drawer-empty">{{hasMore ? '已查阅的记录中没有这类行动。' : '当前范围内还没有行动记录。'}}</p>
         <ol class="journal-list">
-          <li v-for="e in entries" :key="e.id"><div class="entry-meta"><time :datetime="e.at"><span v-if="e.day">第 {{e.day}} 天 · </span>{{format.format(new Date(e.at))}}</time><span>{{actionLabel(e)}}</span></div>
+          <li v-for="e in entries" :key="e.id"><div class="entry-meta"><time :datetime="e.at"><span v-if="e.day">第 {{e.day}} 天 · </span>{{journalTime.format(new Date(e.at))}}</time><span>{{actionLabel(e)}}</span></div>
             <p><button class="author" @click="emit('resident',e.actor_id)">{{e.actor_name}}</button>{{e.type === 'say' ? '「'+e.text+'」' : e.text}}</p>
             <button class="entry-location" @click="emit('place', e.location_id)"><HudIcon name="pin"/>{{placeName(e.location_id)}}</button>
           </li>

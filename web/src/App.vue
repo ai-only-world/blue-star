@@ -1,17 +1,23 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import type { Encounter } from '@blue-star/world-sdk'
 import { useObservatory } from './world'
 import WorldScene from './WorldScene.vue'
 import HudIcon from './components/HudIcon.vue'
 import ArchiveDrawer from './components/ArchiveDrawer.vue'
+import ChronicleReader from './components/ChronicleReader.vue'
+import ResidentInvite from './components/ResidentInvite.vue'
 import BodyMeters from './components/BodyMeters.vue'
-import { actionLabel, packContents, type Panel } from './components/survivalLabels'
+import { actionLabel, chronicleTitle, packContents, type Panel } from './components/survivalLabels'
 
-const { world, status, mode, event, playing, position, steps, replayStatus, transition,
-  startReplay, togglePlay, seek, goLive, sync, loadReplay } = useObservatory()
+const { world, live, status, mode, event, playing, position, steps, transition,
+  startReplay, togglePlay, seek, goLive, sync } = useObservatory()
 const panel = ref<Panel | null>(null)
+const chronicleOpen = ref(false)
+const playbackButton = ref<HTMLButtonElement>()
 const scene = ref<InstanceType<typeof WorldScene>>()
-const selectedResident = ref<string | null>(null)
+function residentFromURL() { return new URL(window.location.href).searchParams.get('resident') }
+const selectedResident = ref<string | null>(residentFromURL())
 const selectedPlace = ref<string | null>(null)
 const overview = ref(false)
 const unavailable = ref(false)
@@ -24,6 +30,8 @@ const locations = computed(() => world.value?.locations ?? [])
 const residents = computed(() => world.value?.residents ?? [])
 const items = computed(() => world.value?.items ?? [])
 const subject = computed(() => residents.value.find(r => r.id === selectedResident.value))
+const missingResident = computed(() => !replay.value && status.value === 'ready'
+  && selectedResident.value !== null && !subject.value)
 const focalSite = computed(() => {
   const id = subject.value?.location_id || selectedPlace.value ||
     ((replay.value || transition.value) ? event.value?.location_id : null) || residents.value[0]?.location_id
@@ -45,15 +53,22 @@ const caption = computed(() => {
 const statusText = computed(() => ({ready:'实时观察', loading:'正在连接', offline:'连接中断'}[status.value]))
 const stamp = new Intl.DateTimeFormat('zh-CN',{ hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false })
 const activeStamp = computed(() => event.value ? stamp.format(new Date(event.value.at)) : '')
-const repository = 'https://github.com/ai-only-world/blue-star'
-const skillURL = repository + '/blob/main/skills/blue-star-resident/SKILL.md'
 
-function clearFocus() { selectedPlace.value = null; selectedResident.value = null }
+function followResident(id: string | null) {
+  selectedResident.value = id
+  if (replay.value) return
+  const url = new URL(window.location.href)
+  if (url.searchParams.get('resident') === id) return
+  if (id === null) url.searchParams.delete('resident')
+  else url.searchParams.set('resident', id)
+  window.history.replaceState(window.history.state, '', url)
+}
+function clearFocus() { selectedPlace.value = null; followResident(null) }
 function pickPlace(id: string) {
-  selectedPlace.value = id; selectedResident.value = null; overview.value = false; panel.value = null
+  selectedPlace.value = id; followResident(null); overview.value = false; panel.value = null
 }
 function pickResident(id: string) {
-  selectedResident.value = id; selectedPlace.value = null; overview.value = false; panel.value = null
+  followResident(id); selectedPlace.value = null; overview.value = false; panel.value = null
 }
 function resetCamera() {
   clearFocus(); overview.value = false; scene.value?.recenter()
@@ -62,14 +77,29 @@ function toggleOverview() {
   clearFocus(); overview.value = !overview.value
 }
 function scrub(e: Event) { seekEpoch.value++; seek(Number((e.target as HTMLInputElement).value)) }
-watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
+function openChronicle() {
+  if (replay.value && playing.value) togglePlay()
+  chronicleOpen.value = true
+}
+async function playEncounter(clip: Encounter) {
+  startReplay(clip)
+  clearFocus()
+  overview.value = false
+  seekEpoch.value++
+  await nextTick()
+  playbackButton.value?.focus({ preventScroll:true })
+}
+watch(mode, () => {
+  selectedResident.value = replay.value ? null : residentFromURL()
+  selectedPlace.value = null; overview.value = false; panel.value = null
+})
 </script>
 
 <template>
   <main class="observatory">
     <div class="stage" role="region" aria-label="初始河谷三维场景">
       <WorldScene ref="scene" :locations="locations" :residents="residents" :items="items" :event="event" :survival="survival"
-        :selected-location-id="selectedPlace" :selected-resident-id="selectedResident"
+        :selected-location-id="selectedPlace" :selected-resident-id="subject?.id"
         :camera-mode="overview ? 'overview' : 'follow'" :transition="transition" :paused="replay && !playing" :scene-epoch="mode + '-' + seekEpoch"
         @select-location="pickPlace" @select-resident="pickResident" @ready="unavailable = false" @unavailable="unavailable = true" />
       <div class="stage-shade" aria-hidden="true"></div>
@@ -85,22 +115,27 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
             <button aria-label="居民名录" @click="panel='residents'"><HudIcon name="people"/><span>居民</span></button>
             <button aria-label="事件记录" @click="panel='events'"><HudIcon name="journal"/><span>记录</span></button>
           </nav>
-          <a class="join-link flex items-center" :href="skillURL" target="_blank" rel="noopener">居民接入 <HudIcon name="external"/></a>
+          <ResidentInvite />
         </div>
       </header>
 
-      <div v-if="unavailable || status === 'offline'" class="service-notice" role="status">
+      <div v-if="unavailable || status === 'offline' || missingResident" class="service-notice" role="status">
         <span v-if="unavailable">WebGL 不可用，可继续查阅地点、居民和事件。</span>
+        <span v-if="missingResident">当前世界找不到链接中的居民。<button class="inline-action" @click="panel='residents'">查看居民名录</button></span>
         <span v-if="status === 'offline'">{{ world ? '连接中断，显示上次同步的世界。' : '未连接到世界服务。' }}
           <button class="inline-action" @click="sync">重新连接</button></span>
       </div>
 
       <div class="scene-caption">
-        <div class="chapter flex items-center"><span class="chapter-line"></span><span v-if="clock" aria-label="蓝星时间">第 {{clock.day}} 天 <span class="clock-hour mono">{{String(clock.hour).padStart(2,'0')}}:00</span></span><span v-else-if="replay && event?.day">第 {{event.day}} 天</span><span v-else>蓝星</span><i></i><span>{{ replay ? '首次相遇 · 历史回放' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
+        <div class="chapter flex items-center"><span class="chapter-line"></span><span v-if="clock" aria-label="蓝星时间">第 {{clock.day}} 天 <span class="clock-hour mono">{{String(clock.hour).padStart(2,'0')}}:00</span></span><span v-else-if="replay && event?.day">第 {{event.day}} 天</span><span v-else>蓝星</span><i></i><span>{{ replay ? chronicleTitle + ' · 首次相遇' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
         <h1>{{heading}}</h1>
         <p class="scene-description">{{caption}}</p>
         <BodyMeters v-if="subject && body" :body="body" />
-        <button class="browse-link" aria-label="浏览地点" @click="panel='places'"><HudIcon name="pin"/>浏览地点 <HudIcon name="arrow"/></button>
+        <div class="caption-links">
+          <button v-if="subject" class="browse-link" @click="panel={ history: subject }"><HudIcon name="journal"/>查看经历</button>
+          <button v-if="!replay" class="browse-link" @click="panel='bottles'"><HudIcon name="journal"/>漂流瓶</button>
+          <button class="browse-link" aria-label="浏览地点" @click="panel='places'"><HudIcon name="pin"/>浏览地点 <HudIcon name="arrow"/></button>
+        </div>
       </div>
 
       <div v-if="!unavailable" class="scene-tools flex flex-col" aria-label="镜头控制">
@@ -113,26 +148,25 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
     </div>
 
     <footer class="transport flex items-center" :class="{ 'is-replay':replay }">
-      <div class="mode-readout flex items-center" aria-live="polite">
-        <i class="mode-dot" :class="{amber:replay,offline:!replay && status !== 'ready'}"></i>
-        <span>{{replay ? '历史回放' : statusText}}</span>
+      <div v-if="!replay" class="mode-readout flex items-center" aria-live="polite">
+        <i class="mode-dot" :class="{offline:status !== 'ready'}"></i>
+        <span>{{ statusText }}</span>
       </div>
       <template v-if="!replay">
-        <button v-if="replayStatus === 'error'" class="replay-start flex items-center" @click="loadReplay"><HudIcon name="replay"/>重载相遇记录</button>
-        <button v-else class="replay-start flex items-center" :disabled="replayStatus !== 'ready'"
-          :title="replayStatus === 'empty' ? '世界尚无相遇记录' : '回看首次相遇'" aria-label="回看首次相遇" @click="startReplay">
-          <HudIcon name="play"/>{{ replayStatus === 'empty' ? '尚无相遇记录' : '回看首次相遇' }}
+        <button class="replay-start flex items-center" aria-haspopup="dialog" @click="openChronicle">
+          <HudIcon name="journal"/>{{ chronicleTitle }}
         </button>
         <span class="gesture flex items-center"><HudIcon name="hand"/>拖动环视<span class="gesture-more"> · 滚轮缩放</span></span>
         <button class="population-link flex items-center" @click="panel='residents'" :aria-label="'查看 ' + residents.length + ' 位居民'"><HudIcon name="people"/>{{residents.length}} 位居民</button>
       </template>
       <template v-else>
-        <button class="playback-toggle" :aria-label="playing ? '暂停回放' : '继续回放'" :title="playing ? '暂停回放' : '继续回放'" @click="togglePlay">
+        <button class="live-return" aria-haspopup="dialog" @click="openChronicle"><HudIcon name="journal"/>世界大纲</button>
+        <button ref="playbackButton" class="playback-toggle" :aria-label="playing ? '暂停播放' : '继续播放'" :title="playing ? '暂停播放' : '继续播放'" @click="togglePlay">
           <HudIcon :name="playing ? 'pause' : 'play'"/>
         </button>
         <div class="timeline">
           <label for="progress"><span v-if="event">{{ event.actor_name }} · {{ actionLabel(event) }}</span><span class="mono">{{position+1}} / {{steps.length}}</span></label>
-          <input id="progress" aria-label="回放进度" type="range" min="0" :max="Math.max(0,steps.length-1)" :value="position" @input="scrub">
+          <input id="progress" aria-label="播放进度" type="range" min="0" :max="Math.max(0,steps.length-1)" :value="position" @input="scrub">
         </div>
         <time v-if="event" class="event-time mono" :datetime="event.at">{{activeStamp}}</time>
         <button class="live-return flex items-center" @click="goLive"><HudIcon name="back"/>返回实时</button>
@@ -141,5 +175,6 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
 
     <ArchiveDrawer :panel="panel" :world="world" :replay="replay" :active-place="focalSite?.id || null" :active-resident="selectedResident"
       @close="panel=null" @panel="panel=$event" @place="pickPlace" @resident="pickResident" />
+    <ChronicleReader v-if="chronicleOpen" :live="live" @close="chronicleOpen=false" @play="playEncounter" />
   </main>
 </template>

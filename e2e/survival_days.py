@@ -61,10 +61,14 @@ def world(binary, database, day_seconds):
 
 
 class Resident:
-    def __init__(self, url, name):
+    def __init__(self, url):
         self.url = url
         self.token = secrets.token_hex(32)
+        onboarding = api(url, "onboarding", token=self.token)
+        assert onboarding["resident"] is None and onboarding["names"]
+        name = onboarding["names"][0]
         birth = api(url, "resident", token=self.token, method="PUT", body={"name": name})
+        assert birth["name"] == name
         self.id = birth["id"]
         self.birthplace = birth["location_id"]
 
@@ -98,20 +102,25 @@ def public_events(url):
 
 def autonomous_days(binary, folder):
     """Real independent controllers choose actions from their own private observations."""
-    names = ["星禾", "岸青", "岩谷"]
+    profiles = ["星禾", "岸青", "岩谷"]
     with world(binary, folder / "autonomous.db", 6) as url:
         running = []
+        reported_residents = set()
         try:
-            for i, name in enumerate(names):
+            for i, profile in enumerate(profiles):
                 cmd = [sys.executable, str(ROOT / "controller/run.py"), "--world", url,
-                       "--resident", name, "--state-dir", str(folder / f"agent-{i}"),
+                       "--resident", profile, "--state-dir", str(folder / f"agent-{i}"),
                        "--mode", "strategy", "--rounds", "36", "--interval", "0.55"]
-                running.append(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                running.append(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                                 encoding="utf-8"))
             for process in running:
-                output, _ = process.communicate(timeout=75)
+                output, errors = process.communicate(timeout=75)
                 if process.returncode:
-                    raise RuntimeError("resident controller failed: " + output[-1000:])
+                    raise RuntimeError("resident controller failed: " + errors[-1000:])
+                turns = [json.loads(line) for line in output.splitlines()]
+                identities = {(turn["resident_id"], turn["name"]) for turn in turns}
+                assert len(identities) == 1, identities
+                reported_residents.update(identities)
         finally:
             for process in running:
                 if process.poll() is None:
@@ -120,7 +129,8 @@ def autonomous_days(binary, folder):
 
         events = public_events(url)
         snapshot = api(url, "world")
-        assert {r["name"] for r in snapshot["residents"]} == set(names)
+        assert len(reported_residents) == len(profiles)
+        assert reported_residents == {(r["id"], r["name"]) for r in snapshot["residents"]}
         summary = {}
         for r in snapshot["residents"]:
             actions = [e for e in events if e["actor_id"] == r["id"] and e["type"] != "join"]
@@ -136,7 +146,7 @@ def resident_rules(binary, folder):
     """Fixed API choices test allowed social alternatives, not generated agent decisions."""
     db = folder / "agreements.db"
     with world(binary, db, 900) as url:
-        a, b, c = [Resident(url, n) for n in ("汀洲", "浅草", "望山")]
+        a, b, c = [Resident(url) for _ in range(3)]
         assert (a.birthplace, b.birthplace, c.birthplace) == ("shoal", "bend", "reeds")
         # A hungry hunter can come back empty even though a local herd exists.
         for _ in range(4):

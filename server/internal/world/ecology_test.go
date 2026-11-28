@@ -17,7 +17,7 @@ func TestForageRegrowsByWorldHourAndCannotBeOverspent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	join(t, s, alder, "采集者")
+	join(t, s, alder)
 	start := observe(t, s, alder, 0).Survival
 	capacity := start.Sites[0].Resources["berries"]
 	for i := 0; i < capacity; i++ {
@@ -58,8 +58,8 @@ func TestForageRegrowsByWorldHourAndCannotBeOverspent(t *testing.T) {
 func TestCraftingSharingAndHuntingConserveWorldResources(t *testing.T) {
 	s := openWorld(t, filepath.Join(t.TempDir(), "world.db"))
 	defer s.Close()
-	a := join(t, s, alder, "采集者")
-	b := join(t, s, birch, "猎人")
+	a := join(t, s, alder)
+	b := join(t, s, birch)
 	takePart := func(id, good string) { act(t, s, alder, Action{Type: "gather", Target: good, RequestID: id}) }
 	takePart("wood", "wood")
 	_, err := s.Act(context.Background(), alder, Action{Type: "craft", Target: "basket", RequestID: "missing-fiber"})

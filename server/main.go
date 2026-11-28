@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -44,9 +45,21 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
+	key := os.Getenv("OPS_SERVICE_KEY")
+	if path := os.Getenv("OPS_KEY_FILE"); path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		key = strings.TrimSpace(string(raw))
+	}
+	ops, err := httpapi.ConnectOperations(os.Getenv("OPS_URL"), key)
+	if err != nil {
+		return err
+	}
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.New(store),
+		Handler:           httpapi.NewWithOperations(store, ops),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -55,6 +68,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go ops.Run(ctx, store)
 	served := make(chan error, 1)
 	go func() { served <- server.ListenAndServe() }()
 	log.Printf("Blue Star API on %s", addr)
