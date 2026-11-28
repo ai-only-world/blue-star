@@ -18,7 +18,6 @@ import { Companion } from './companion'
 import type { PetInstruction } from '@blue-star/world-sdk'
 import type { ModelSettings } from '../src/bridge'
 
-app.setName('蓝星桌宠')
 const scheme = 'bluestar-pet'
 let incoming = process.argv.find((arg) => arg.startsWith(scheme + '://'))
 let pet: BrowserWindow, den: BrowserWindow, tray: Tray, runtime: Companion

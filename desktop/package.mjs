@@ -42,7 +42,7 @@ async function publishFile(name, source) {
 try {
   await cp('dist', appDir, { recursive: true })
   await writeFile(path.join(appDir, 'package.json'), JSON.stringify({
-    name: pkg.name, productName: pkg.productName, description: pkg.description,
+    name: pkg.name, productName: publicBuild ? '蓝星桌宠' : pkg.productName, description: pkg.description,
     author: 'Blue Star contributors', version: pkg.version, main: 'native/main.cjs',
   }))
   await build({
