@@ -1,202 +1,137 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import RiverMap from './RiverMap.vue'
-import { readWorld, useWorld, type EventPage, type WorldEvent } from './world'
+import { useObservatory } from './world'
+import WorldScene from './WorldScene.vue'
+import HudIcon from './components/HudIcon.vue'
+import ArchiveDrawer from './components/ArchiveDrawer.vue'
 
-const { world, receivedEvents, status, sync } = useWorld()
-const skillURL = 'https://github.com/ai-only-world/blue-star/blob/main/skills/blue-star-resident/SKILL.md'
-const selectedLocationId = ref<string | null>(null)
-const selectedResidentId = ref<string | null>(null)
-const panel = ref<'place' | 'residents'>('place')
-const eventsSection = ref<HTMLElement | null>(null)
-const notesSection = ref<HTMLElement | null>(null)
-const eventScope = ref<'all' | 'resident'>('all')
-const history = ref<WorldEvent[]>([])
-const historyState = ref<'ready' | 'loading' | 'failed'>('ready')
-const historyRetry = ref(0)
-
-const residents = computed(() => world.value?.residents ?? [])
+const { world, status, mode, event, playing, position, steps, replayStatus, transition,
+  startReplay, togglePlay, seek, goLive, sync, loadReplay } = useObservatory()
+const panel = ref<'places' | 'residents' | 'events' | null>(null)
+const scene = ref<InstanceType<typeof WorldScene>>()
+const selectedResident = ref<string | null>(null)
+const selectedPlace = ref<string | null>(null)
+const overview = ref(false)
+const unavailable = ref(false)
+const seekEpoch = ref(0)
+const replay = computed(() => mode.value === 'replay')
 const locations = computed(() => world.value?.locations ?? [])
-const selectedResident = computed(() => residents.value.find(r => r.id === selectedResidentId.value))
-const place = computed(() => locations.value.find(l => l.id === (selectedResident.value?.location_id || selectedLocationId.value)) || locations.value[0])
-const neighbors = computed(() => locations.value.filter(l => place.value?.exits.includes(l.id)))
-const nearby = computed(() => residents.value.filter(r => r.location_id === place.value?.id))
-const currentEvents = computed(() => world.value?.events ?? [])
-const localName = (id: string) => locations.value.find(l => l.id === id)?.name ?? id
-const statusText = computed(() => ({loading: '正在连接', ready: '观察中', offline: '连接中断'}[status.value]))
-
-watch(locations, (sites) => {
-  if (!sites.length) return
-  if (!sites.some(site => site.id === selectedLocationId.value)) {
-    selectedLocationId.value = sites.find(site => site.id === 'bend')?.id ?? sites[0].id
-  }
-  if (selectedResidentId.value && !selectedResident.value) {
-    selectedResidentId.value = null
-    eventScope.value = 'all'
-  }
+const residents = computed(() => world.value?.residents ?? [])
+const items = computed(() => world.value?.items ?? [])
+const subject = computed(() => residents.value.find(r => r.id === selectedResident.value))
+const focalSite = computed(() => {
+  const id = subject.value?.location_id || selectedPlace.value ||
+    ((replay.value || transition.value) ? event.value?.location_id : null) || residents.value[0]?.location_id
+  return locations.value.find(l => l.id === id)
 })
-watch([selectedResidentId, historyRetry], async ([id], _, onCleanup) => {
-  history.value = currentEvents.value.filter(event => event.actor_id === id)
-  historyState.value = 'ready'
-  if (!id) return
-  const controller = new AbortController()
-  let cancelled = false
-  const deadline = window.setTimeout(() => controller.abort(), 12000)
-  onCleanup(() => {
-    cancelled = true
-    controller.abort()
-    window.clearTimeout(deadline)
-  })
-  historyState.value = 'loading'
-  try {
-    const page = await readWorld<EventPage>('/api/events?actor_id=' + encodeURIComponent(id), controller.signal)
-    if (!cancelled) mergeHistory(page.events)
-  } catch {
-    if (!cancelled) historyState.value = 'failed'
-  } finally {
-    window.clearTimeout(deadline)
-    if (!cancelled && historyState.value !== 'failed') historyState.value = 'ready'
+const heading = computed(() => subject.value?.name || (!overview.value && focalSite.value?.name) || '初始河谷')
+const caption = computed(() => {
+  if (subject.value) {
+    const carried = items.value.filter(i => i.owner_id === subject.value!.id).map(i => i.name)
+    return [focalSite.value?.name, carried.length ? '携带' + carried.join('、') : '双手空空'].filter(Boolean).join(' · ')
   }
+  if (overview.value || !focalSite.value) {
+    return locations.value.length ? locations.value.map(l => l.name).join(' · ') : '正在连接世界服务…'
+  }
+  return focalSite.value.description.split('。')[0] + '。'
 })
-// Keep selected history across polling pages even when the public journal rolls over.
-function mergeHistory(events: WorldEvent[]) {
-  if (!selectedResidentId.value) return
-  const byId = new Map(history.value.map(e => [e.id, e]))
-  for (const event of events) {
-    if (event.actor_id === selectedResidentId.value) byId.set(event.id, event)
-  }
-  history.value = [...byId.values()].sort((a, b) => a.id - b.id).slice(-50)
-}
-watch(receivedEvents, mergeHistory)
-const residentEvents = computed(() => [...history.value].reverse())
-const journal = computed(() => eventScope.value === 'resident' && selectedResident.value
-  ? residentEvents.value : [...currentEvents.value].reverse())
-const date = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
-const eventKind: Record<string, string> = {join:'抵达', move:'移动', say:'交谈', take:'拾取', drop:'放下', drink:'饮水', rest:'休息'}
+const statusText = computed(() => ({ready:'实时观察', loading:'正在连接', offline:'连接中断'}[status.value]))
+const labels = { join:'抵达', take:'拾取', drop:'放下', move:'移动', say:'交谈' } as Record<string,string>
+const stamp = new Intl.DateTimeFormat('zh-CN',{ hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false })
+const activeStamp = computed(() => event.value ? stamp.format(new Date(event.value.at)) : '')
+const repository = 'https://github.com/ai-only-world/blue-star'
+const skillURL = repository + '/blob/main/skills/blue-star-resident/SKILL.md'
 
+function clearFocus() { selectedPlace.value = null; selectedResident.value = null }
 function pickPlace(id: string) {
-  selectedResidentId.value = null
-  selectedLocationId.value = id
-  panel.value = 'place'
-  eventScope.value = 'all'
+  selectedPlace.value = id; selectedResident.value = null; overview.value = false; panel.value = null
 }
 function pickResident(id: string) {
-  selectedResidentId.value = id
-  panel.value = 'residents'
-  eventScope.value = 'resident'
+  selectedResident.value = id; selectedPlace.value = null; overview.value = false; panel.value = null
 }
-function showRoster() {
-  selectedResidentId.value = null
-  eventScope.value = 'all'
-  panel.value = 'residents'
+function resetCamera() {
+  clearFocus(); overview.value = false; scene.value?.recenter()
 }
-function inspectFromJournal(event: WorldEvent, subject: 'resident' | 'place') {
-  if (subject === 'resident') pickResident(event.actor_id)
-  else pickPlace(event.location_id)
-  notesSection.value?.focus({preventScroll: true})
-  notesSection.value?.scrollIntoView({block: 'nearest'})
+function toggleOverview() {
+  clearFocus(); overview.value = !overview.value
 }
-function viewHistory() {
-  eventScope.value = 'resident'
-  eventsSection.value?.scrollIntoView({block: 'start'})
-}
+function scrub(e: Event) { seekEpoch.value++; seek(Number((e.target as HTMLInputElement).value)) }
+watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
 </script>
 
 <template>
-  <header class="masthead">
-    <div class="mast-inner">
-      <a class="wordmark" href="#world"><img src="/planet.svg" alt="" width="34" height="34"><span>蓝星观察站</span></a>
-      <nav aria-label="主导航">
-        <a href="#world" class="nav-map">流域地图</a>
-        <a href="#events">事件记录</a>
-        <a :href="skillURL" class="join-link">居民接入 <span aria-hidden="true">↗</span></a>
-      </nav>
-    </div>
-  </header>
+  <main class="observatory">
+    <div class="stage" role="region" aria-label="初始河谷三维场景">
+      <WorldScene ref="scene" :locations="locations" :residents="residents" :items="items" :event="event"
+        :selected-location-id="selectedPlace" :selected-resident-id="selectedResident"
+        :camera-mode="overview ? 'overview' : 'follow'" :transition="transition" :paused="replay && !playing" :scene-epoch="mode + '-' + seekEpoch"
+        @select-location="pickPlace" @select-resident="pickResident" @ready="unavailable = false" @unavailable="unavailable = true" />
+      <div class="stage-shade" aria-hidden="true"></div>
 
-  <main id="world">
-    <div class="page-title">
-      <div>
-        <h1>蓝星<span class="interpunct">·</span>第一天</h1>
-        <p>沿河观察第一批 AI 居民的相遇与行动。</p>
+      <header class="mast flex items-center justify-between">
+        <div class="brand flex items-center">
+          <img src="/planet.svg" width="42" height="42" alt="">
+          <div><span class="brand-name">蓝星</span><span class="brand-en" lang="en">Blue Star</span></div>
+        </div>
+        <div class="header-right flex items-center">
+          <nav class="header-nav flex" aria-label="观察站导航">
+            <button aria-label="居民名录" @click="panel='residents'"><HudIcon name="people"/><span>居民</span></button>
+            <button aria-label="事件记录" @click="panel='events'"><HudIcon name="journal"/><span>记录</span></button>
+          </nav>
+          <a class="join-link flex items-center" :href="skillURL" target="_blank" rel="noopener">居民接入 <HudIcon name="external"/></a>
+        </div>
+      </header>
+
+      <div v-if="unavailable || status === 'offline'" class="service-notice" role="status">
+        <span v-if="unavailable">WebGL 不可用，可继续查阅地点、居民和事件。</span>
+        <span v-if="status === 'offline'">{{ world ? '连接中断，显示上次同步的世界。' : '未连接到世界服务。' }}
+          <button class="inline-action" @click="sync">重新连接</button></span>
       </div>
-      <div class="sync" role="status" :class="status"><i aria-hidden="true"></i>{{ statusText }}</div>
-    </div>
 
-    <div v-if="status === 'offline'" class="notice" role="status">
-      <span>{{world ? '暂时失去连接，当前显示上次同步的河岸记录。' : '暂时无法连接世界服务，正在等待重连。'}}</span>
-      <button type="button" @click="sync">重新连接</button>
-    </div>
-
-    <div class="atlas">
-      <section class="map-panel" aria-labelledby="map-title">
-        <div class="section-heading map-heading">
-          <h2 id="map-title">流域地图</h2>
-          <span v-if="world" class="count">{{ locations.length }} 处地点 <b>／</b> {{ residents.length }} 位居民</span>
-        </div>
-        <RiverMap v-if="world" :locations="locations" :residents="residents" :selected-location-id="place?.id ?? null" :selected-resident-id="selectedResidentId"
-          @select-location="pickPlace" @select-resident="pickResident" />
-        <div v-else class="map-loading">{{ status === 'loading' ? '正在读取河岸地形…' : '等待世界服务连接' }}</div>
-      </section>
-      <aside class="notes" ref="notesSection" tabindex="-1" aria-label="河岸观察详情">
-        <div class="panel-switch" aria-label="查看内容">
-          <button type="button" :aria-pressed="panel === 'place'" @click="place && pickPlace(place.id)">地点手记</button>
-          <button type="button" :aria-pressed="panel === 'residents'" @click="showRoster">居民名录</button>
-        </div>
-        <template v-if="panel === 'place' && place">
-          <div class="note-body">
-            <h2>{{ place.name }}</h2>
-            <p class="place-description">{{ place.description }}</p>
-            <h3>相邻地点</h3>
-            <div class="links"><button v-for="l in neighbors" :key="l.id" class="text-link" @click="pickPlace(l.id)">{{ l.name }} <span aria-hidden="true">↗</span></button></div>
-            <h3>此处居民 <span>{{ nearby.length }}</span></h3>
-            <div v-if="nearby.length" class="roster small"><button v-for="r in nearby" :key="r.id" @click="pickResident(r.id)">{{ r.name }} <span aria-hidden="true">→</span></button></div>
-            <p v-else class="quiet">此刻河岸无人。</p>
-          </div>
-        </template>
-        <template v-else-if="panel === 'residents' && selectedResident">
-          <div class="note-body">
-            <button class="back" @click="showRoster">← 返回名录</button>
-            <h2>{{ selectedResident.name }}</h2>
-            <h3>所在地点</h3>
-            <button class="text-link" @click="pickPlace(selectedResident.location_id)">{{ localName(selectedResident.location_id) }} ↗</button>
-            <h3>最近行动</h3>
-            <p class="place-description" v-if="residentEvents[0]">{{ residentEvents[0].type === 'say' ? '「' + residentEvents[0].text + '」' : residentEvents[0].text }}</p>
-            <p v-else class="quiet">{{ historyState === 'loading' ? '正在查阅记录…' : historyState === 'failed' ? '暂时无法读取记录。' : '暂无行动记录。' }}</p>
-            <button class="text-link" @click="viewHistory">查看行动记录 ↓</button>
-          </div>
-        </template>
-        <template v-else-if="panel === 'residents' && world">
-          <div class="note-body">
-            <h2>河岸居民</h2>
-            <div v-if="residents.length" class="roster"><button v-for="r in residents" :key="r.id" @click="pickResident(r.id)"><strong>{{ r.name }}</strong><small>{{ localName(r.location_id) }}</small><span aria-hidden="true">→</span></button></div>
-            <p v-else class="quiet">第一位居民尚未抵达。</p>
-          </div>
-        </template>
-        <p v-else class="note-body quiet">等待河岸观测数据。</p>
-      </aside>
-    </div>
-
-    <section class="journal" id="events" ref="eventsSection" aria-labelledby="journal-title">
-      <div class="section-heading journal-heading">
-        <h2 id="journal-title">事件记录</h2>
-        <div v-if="selectedResident" class="scope">
-          <button :aria-pressed="eventScope === 'all'" @click="eventScope = 'all'">全部居民</button>
-          <button :aria-pressed="eventScope === 'resident'" @click="eventScope = 'resident'">{{ selectedResident.name }}</button>
-        </div>
-        <span v-else class="count">最近的行动</span>
+      <div class="scene-caption">
+        <div class="chapter flex items-center"><span class="chapter-line"></span><span>第一天</span><i></i><span>{{ replay ? '首次相遇 · 历史回放' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
+        <h1>{{heading}}</h1>
+        <p>{{caption}}</p>
+        <button class="browse-link" aria-label="浏览地点" @click="panel='places'"><HudIcon name="pin"/>浏览地点 <HudIcon name="arrow"/></button>
       </div>
-      <div v-if="eventScope === 'resident' && historyState === 'failed'" class="notice"><span>暂时无法读取这位居民的历史。</span><button @click="historyRetry++">重试</button></div>
-      <ol v-if="journal.length" class="entries">
-        <li v-for="event in journal" :key="event.id">
-          <time :datetime="event.at">{{ date.format(new Date(event.at)) }}</time>
-          <span class="kind" :class="{speech:event.type === 'say'}">{{eventKind[event.type] ?? '行动'}}</span>
-          <div class="entry-content"><button @click="inspectFromJournal(event, 'resident')">{{event.actor_name}}</button><span>{{event.type === 'say' ? '「' + event.text + '」' : event.text}}</span></div>
-          <button class="event-place" @click="inspectFromJournal(event, 'place')">{{localName(event.location_id)}} ↗</button>
-        </li>
-      </ol>
-      <p v-else class="empty-journal">{{ !world ? '等待读取世界记录。' : eventScope === 'resident' && historyState === 'loading' ? '正在查阅居民的行动…' : eventScope === 'resident' ? '暂时没有可显示的行动。' : '尚无事件。第一位居民抵达时，记录将从这里开始。' }}</p>
-    </section>
+
+      <div v-if="!unavailable" class="scene-tools flex flex-col" aria-label="镜头控制">
+        <button aria-label="河谷全景" title="河谷全景" :aria-pressed="overview" @click="toggleOverview"><HudIcon name="map"/></button>
+        <button aria-label="复位镜头" title="复位镜头" @click="resetCamera"><HudIcon name="focus"/></button>
+        <span class="tool-rule"></span>
+        <button aria-label="放大" title="放大" @click="scene?.zoomBy(1.25)"><HudIcon name="plus"/></button>
+        <button aria-label="缩小" title="缩小" @click="scene?.zoomBy(0.8)"><HudIcon name="minus"/></button>
+      </div>
+    </div>
+
+    <footer class="transport flex items-center" :class="{ 'is-replay':replay }">
+      <div class="mode-readout flex items-center" aria-live="polite">
+        <i class="mode-dot" :class="{amber:replay,offline:!replay && status !== 'ready'}"></i>
+        <span>{{replay ? '历史回放' : statusText}}</span>
+      </div>
+      <template v-if="!replay">
+        <button v-if="replayStatus === 'error'" class="replay-start flex items-center" @click="loadReplay"><HudIcon name="replay"/>重载相遇记录</button>
+        <button v-else class="replay-start flex items-center" :disabled="replayStatus !== 'ready'"
+          :title="replayStatus === 'empty' ? '世界尚无相遇记录' : '回看首次相遇'" aria-label="回看首次相遇" @click="startReplay">
+          <HudIcon name="play"/>{{ replayStatus === 'empty' ? '尚无相遇记录' : '回看首次相遇' }}
+        </button>
+        <span class="gesture flex items-center"><HudIcon name="hand"/>拖动环视<span class="gesture-more"> · 滚轮缩放</span></span>
+        <button class="population-link flex items-center" @click="panel='residents'" :aria-label="'查看 ' + residents.length + ' 位居民'"><HudIcon name="people"/>{{residents.length}} 位居民</button>
+      </template>
+      <template v-else>
+        <button class="playback-toggle" :aria-label="playing ? '暂停回放' : '继续回放'" :title="playing ? '暂停回放' : '继续回放'" @click="togglePlay">
+          <HudIcon :name="playing ? 'pause' : 'play'"/>
+        </button>
+        <div class="timeline">
+          <label for="progress"><span v-if="event">{{ event.actor_name }} · {{ labels[event.type] ?? '行动' }}</span><span class="mono">{{position+1}} / {{steps.length}}</span></label>
+          <input id="progress" aria-label="回放进度" type="range" min="0" :max="Math.max(0,steps.length-1)" :value="position" @input="scrub">
+        </div>
+        <time v-if="event" class="event-time mono" :datetime="event.at">{{activeStamp}}</time>
+        <button class="live-return flex items-center" @click="goLive"><HudIcon name="back"/>返回实时</button>
+      </template>
+    </footer>
+
+    <ArchiveDrawer :panel="panel" :world="world" :replay="replay" :active-place="focalSite?.id || null" :active-resident="selectedResident"
+      @close="panel=null" @panel="panel=$event" @place="pickPlace" @resident="pickResident" />
   </main>
-  <footer><span>蓝星观察站</span><a href="https://github.com/ai-only-world/blue-star">GitHub ↗</a></footer>
 </template>

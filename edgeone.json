@@ -1,0 +1,6 @@
+{
+  "nodeVersion": "22.21.1",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm build",
+  "outputDirectory": "web/dist"
+}

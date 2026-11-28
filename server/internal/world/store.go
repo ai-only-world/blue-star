@@ -23,7 +23,10 @@ var genesis string
 
 // Independent connection pools let observers read a WAL snapshot while a
 // resident acts. Immediate write transactions serialize validation and commit.
-type Store struct{ reader, writer *sql.DB }
+type Store struct {
+	reader, writer *sql.DB
+	rules          worldRules
+}
 
 func Open(path string) (*Store, error) {
 	if path == "" {
@@ -73,6 +76,10 @@ func (s *Store) init() error {
 	if _, err = tx.Exec(genesis); err != nil {
 		return err
 	}
+	s.rules, err = loadRules(tx, dayOneRules)
+	if err != nil {
+		return fmt.Errorf("loading world rules: %w", err)
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
@@ -82,7 +89,7 @@ func (s *Store) init() error {
 func (s *Store) Close() error { return errors.Join(s.reader.Close(), s.writer.Close()) }
 
 var tokenPattern = regexp.MustCompile("^[0-9a-f]{64}$")
-var requestIDPattern = regexp.MustCompile("^[a-zA-Z0-9._-]{1,80}$")
+var identifierPattern = regexp.MustCompile("^[a-zA-Z0-9._-]{1,80}$")
 
 func residentFor(ctx context.Context, tx *sql.Tx, token string) (Resident, error) {
 	hash := sha256.Sum256([]byte(token))
@@ -123,15 +130,12 @@ func (s *Store) Join(ctx context.Context, token, name string) (Resident, error) 
 	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM residents").Scan(&count); err != nil {
 		return r, err
 	}
-	sites := []string{"shoal", "bend", "reeds", "spring", "mouth"}
+	sites := s.rules.SpawnCycle
 	r = Resident{ID: fmt.Sprintf("r-%d", count+1), Name: name, LocationID: sites[count%int64(len(sites))]}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO residents(id,name,location_id,token_hash) VALUES (?,?,?,?)", r.ID, r.Name, r.LocationID, hash[:]); err != nil {
 		return r, err
 	}
-	var placeName string
-	if err = tx.QueryRowContext(ctx, "SELECT name FROM locations WHERE id=?", r.LocationID).Scan(&placeName); err != nil {
-		return r, err
-	}
+	placeName := s.rules.byID[r.LocationID].Name
 	e := Event{Type: "join", ActorID: r.ID, ActorName: r.Name, LocationID: r.LocationID, Text: "来到" + placeName + "。"}
 	if err = insertEvent(ctx, tx, &e, nil); err != nil {
 		return r, err

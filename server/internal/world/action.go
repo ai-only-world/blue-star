@@ -4,13 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 func (a Action) validate() error {
-	if !requestIDPattern.MatchString(a.RequestID) {
+	if !identifierPattern.MatchString(a.RequestID) {
 		return invalid("request_id 需为 1 至 80 位字母、数字、点、短横线或下划线。")
 	}
 	switch a.Type {
@@ -66,17 +67,12 @@ func (s *Store) Act(ctx context.Context, token string, a Action) (Event, error) 
 	e = Event{Type: a.Type, ActorID: r.ID, ActorName: r.Name, LocationID: r.LocationID, Target: a.Target}
 	switch a.Type {
 	case "move":
-		var name string
-		err = tx.QueryRowContext(ctx, `SELECT dest.name FROM locations AS here JOIN locations AS dest
-			ON ABS(here.reach-dest.reach)=1 WHERE here.id=? AND dest.id=?`, r.LocationID, a.Target).Scan(&name)
-		if errors.Is(err, sql.ErrNoRows) {
+		if !slices.Contains(s.rules.byID[r.LocationID].Exits, a.Target) {
 			return e, conflict("只能走到相邻的河段。")
 		}
-		if err == nil {
-			_, err = tx.ExecContext(ctx, "UPDATE residents SET location_id=? WHERE id=?", a.Target, r.ID)
-		}
+		_, err = tx.ExecContext(ctx, "UPDATE residents SET location_id=? WHERE id=?", a.Target, r.ID)
 		e.LocationID = a.Target
-		e.Text = "走到了" + name + "。"
+		e.Text = "走到了" + s.rules.byID[a.Target].Name + "。"
 	case "take":
 		err = tx.QueryRowContext(ctx, `UPDATE items SET owner_id=?,location_id=NULL
 			WHERE id=? AND location_id=? RETURNING name`, r.ID, a.Target, r.LocationID).Scan(&e.ItemName)

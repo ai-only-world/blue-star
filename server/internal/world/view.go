@@ -60,35 +60,6 @@ func readPage(ctx context.Context, tx *sql.Tx, after int64, listener string) (Pa
 	return page, err
 }
 
-func queryLocations(ctx context.Context, tx *sql.Tx) ([]Location, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id,name,description,x,y FROM locations ORDER BY reach")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	places := []Location{}
-	for rows.Next() {
-		var p Location
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.X, &p.Y); err != nil {
-			return nil, err
-		}
-		places = append(places, p)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	for i := range places {
-		places[i].Exits = []string{}
-		if i > 0 {
-			places[i].Exits = append(places[i].Exits, places[i-1].ID)
-		}
-		if i+1 < len(places) {
-			places[i].Exits = append(places[i].Exits, places[i+1].ID)
-		}
-	}
-	return places, nil
-}
-
 func queryResidents(ctx context.Context, tx *sql.Tx, suffix string, args ...any) ([]Resident, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT id,name,location_id FROM residents "+suffix+" ORDER BY rowid", args...)
 	if err != nil {
@@ -113,7 +84,8 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 		return snapshot, err
 	}
 	defer tx.Rollback()
-	if snapshot.Locations, err = queryLocations(ctx, tx); err != nil {
+	snapshot.Locations = s.rules.Locations
+	if snapshot.Items, err = sceneItems(ctx, tx); err != nil {
 		return snapshot, err
 	}
 	if snapshot.Residents, err = queryResidents(ctx, tx, ""); err != nil {
@@ -183,15 +155,11 @@ func (s *Store) Observe(ctx context.Context, token string, after int64) (Observa
 	if o.Self, err = residentFor(ctx, tx, token); err != nil {
 		return o, err
 	}
-	places, err := queryLocations(ctx, tx)
-	if err != nil {
-		return o, err
-	}
-	idx := slices.IndexFunc(places, func(p Location) bool { return p.ID == o.Self.LocationID })
-	if idx < 0 {
+	place, ok := s.rules.byID[o.Self.LocationID]
+	if !ok {
 		return o, errors.New("resident's location missing")
 	}
-	o.Location = places[idx]
+	o.Location = place
 	if o.Nearby, err = queryResidents(ctx, tx, " WHERE location_id=? AND id<>?", o.Location.ID, o.Self.ID); err != nil {
 		return o, err
 	}
