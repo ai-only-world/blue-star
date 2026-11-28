@@ -35,6 +35,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .stage-shade::after { content:""; position:absolute; inset:30% 0 0; background:radial-gradient(ellipse 70% 95% at 0 105%,rgba(15,28,17,.72),rgba(20,30,17,.20) 58%,transparent 80%); }
 .mast {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
   position:absolute; z-index:5; inset:0 0 auto; gap:22px;
   padding:clamp(17px,2.5vh,28px) clamp(20px,3.25vw,64px) 14px;
   pointer-events:none; text-shadow:0 1px 8px #13261a8c;
@@ -193,8 +194,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .replay-start:not(:disabled):hover,.playback-toggle:hover { background:#f6e5c5; }
   .drawer-row:hover .row-label strong { color:var(--amber); }
 }
+@media (max-width:760px) {
+  .mast { grid-template-columns:minmax(0,1fr) auto; row-gap:4px; }
+  .mast .header-right { grid-column:2; grid-row:1; }
+  .mast .world-music { grid-column:1 / -1; grid-row:2; }
+  .service-notice { top:max(120px,calc(env(safe-area-inset-top) + 104px)); }
+}
 @media (max-width:680px) {
-  .mast { padding:15px 15px 10px; gap:9px; }
+  .mast { padding:15px 15px 10px; column-gap:9px; }
   .brand { gap:7px; }
   .brand img { width:34px; }
   .brand-name { font-size:19px; }
@@ -220,7 +227,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .timeline { flex:1; }
   .timeline label { font-size:10px; }
   .live-return { font-size:12px; gap:5px; }
-  .service-notice { top:72px; }
   .archive { inset:auto 0 0; margin:0; width:100%; max-width:100%; height:min(78dvh,600px); max-height:90dvh; padding:18px 20px max(14px,env(safe-area-inset-bottom)); border-radius:14px 14px 0 0; }
   .archive h2 { font-size:28px; margin:10px 0; }
 }

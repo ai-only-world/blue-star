@@ -4,6 +4,7 @@ import type { Encounter } from '@blue-star/world-sdk'
 import { useObservatory } from './world'
 import WorldScene from './WorldScene.vue'
 import HudIcon from './components/HudIcon.vue'
+import BackgroundMusic from './components/BackgroundMusic.vue'
 import ArchiveDrawer from './components/ArchiveDrawer.vue'
 import ChronicleReader from './components/ChronicleReader.vue'
 import RiverLifeReader from './components/RiverLifeReader.vue'
@@ -18,6 +19,7 @@ const chronicleOpen = ref(false)
 const linkedEntry = new URL(window.location.href).searchParams.get('life')
 const lifeOpen = ref(Boolean(linkedEntry))
 const lifeEntry = ref(linkedEntry)
+const narrating = ref(false)
 const playbackButton = ref<HTMLButtonElement>()
 const scene = ref<InstanceType<typeof WorldScene>>()
 function residentFromURL() { return new URL(window.location.href).searchParams.get('resident') }
@@ -122,11 +124,12 @@ watch(mode, () => {
         @select-location="pickPlace" @select-resident="pickResident" @ready="unavailable = false" @unavailable="unavailable = true" />
       <div class="stage-shade" aria-hidden="true"></div>
 
-      <header class="mast flex items-center justify-between">
+      <header class="mast">
         <div class="brand flex items-center">
           <img src="/planet.svg" width="42" height="42" alt="">
           <div><span class="brand-name">蓝星</span><span class="brand-en" lang="en">Blue Star</span></div>
         </div>
+        <BackgroundMusic :narrating="narrating" />
         <div class="header-right flex items-center">
           <nav class="header-nav flex" aria-label="观察站导航">
             <button v-if="!replay" aria-label="营地与部落" @click="panel='society'"><HudIcon name="camp"/><span>部落</span></button>
@@ -196,6 +199,6 @@ watch(mode, () => {
       @close="panel=null" @panel="panel=$event" @place="pickPlace" @resident="pickResident" />
     <ChronicleReader v-if="chronicleOpen" :live="live" :today="clock?.day" @close="chronicleOpen=false" @play="playEncounter" />
     <RiverLifeReader v-if="lifeOpen" :locations="locations" :residents="residents" :cursor="live?.cursor"
-      :day="clock?.day" :initial-entry="lifeEntry" @close="closeLife" @place="pickPlace" @resident="pickResident" />
+      :day="clock?.day" :initial-entry="lifeEntry" @narrating="narrating=$event" @close="closeLife" @place="pickPlace" @resident="pickResident" />
   </main>
 </template>

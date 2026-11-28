@@ -8,7 +8,7 @@ import TimelineComparison from './TimelineComparison.vue'
 import { kindLabels, lifeThreads, shelves, type Shelf } from './lifeIndex'
 
 const props = defineProps<{ locations: Location[]; residents: Resident[]; cursor?: number; day?: number; initialEntry: string | null }>()
-const emit = defineEmits<{ close: []; place: [id: string]; resident: [id: string] }>()
+const emit = defineEmits<{ close: []; place: [id: string]; resident: [id: string]; narrating: [active: boolean] }>()
 const dialog = ref<HTMLDialogElement>()
 const paper = ref<HTMLElement>()
 const shelf = shallowRef<Shelf>(shelves[0])
@@ -20,6 +20,7 @@ const status = ref<'loading' | 'ready' | 'failed'>('loading')
 const sourceStatus = ref('')
 const retrySource = ref('')
 const { voice, playing, failed: audioError, stop, toggle } = useRiverVoice()
+watch(playing, id => emit('narrating', Boolean(id)), { flush: 'sync' })
 const all = computed(() => [...new Map([...pinned.value, ...latest.value.map(e => [e.id, e] as const)]).values()])
 const byId = computed(() => new Map(all.value.map(e => [e.id, e])))
 const threads = computed(() => lifeThreads(all.value, filter.value ? [filter.value] : shelf.value.kinds))
