@@ -131,6 +131,8 @@ def main():
     sub.add_parser('state', help='查看居民、委托、两端共享的背包和日志')
     order = sub.add_parser('command', help='提交一个 JSON 指令文件，同文件可安全重试')
     order.add_argument('file', type=Path)
+    life = sub.add_parser('life', help='用当前感知中的玩法行动文件走一步，返回世界事件')
+    life.add_argument('file', type=Path)
     sub.add_parser('claim', help='在为一次自主行动作决定之前领取执行权')
     turn = sub.add_parser('turn', help='提交带 revision 和 cursor 的回合文件')
     turn.add_argument('file', type=Path)
@@ -186,6 +188,9 @@ def main():
         return request(args.world, token, 'bottles/book')
     if args.command == 'state':
         return request(args.world, token, 'pet')
+    if args.command == 'life':
+        action = json.loads(args.file.read_text(encoding='utf-8-sig'))
+        return request(args.world, token, 'pet/life/actions', 'POST', action)
     if args.command == 'pair':
         link, data = pairing(args.world, station, token)
         opened = False

@@ -68,6 +68,12 @@ func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
 	register("/api/world", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.Snapshot(r.Context())
 	})
+	register("/api/life", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.PublicLife(r.Context())
+	})
+	register("/api/life/source/{ref}", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.LifeSource(r.Context(), r.PathValue("ref"))
+	})
 	register("/api/survival", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		q := r.URL.Query()
 		if !q.Has("after") && !q.Has("tick") {
@@ -225,6 +231,7 @@ func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
 	})
 	registerOperations(store, ops, register)
 	registerPet(store, register)
+	registerTimelines(store, register)
 	return mux
 }
 
@@ -282,6 +289,8 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.As(err, &input):
 		e = apiError{400, input.Code, input.Message}
 		switch input.Code {
+		case "not_found":
+			e.status = 404
 		case "unauthorized":
 			e.status = 401
 		case "forbidden":

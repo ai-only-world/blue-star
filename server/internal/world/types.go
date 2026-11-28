@@ -66,6 +66,7 @@ type Snapshot struct {
 }
 
 type Observation struct {
+	Life      LifeView   `json:"life"`
 	Bottles   []Bottle   `json:"bottles,omitempty"`
 	Survival  *Survival  `json:"survival"`
 	Self      Resident   `json:"self"`

@@ -2,11 +2,13 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { safeStorage } from 'electron'
 import { createResidentToken, createWorldClient, WorldAPIError } from '@blue-star/world-sdk'
-import type { PetCommand, PetInstruction, PetState, Resident } from '@blue-star/world-sdk'
+import type { LifeChoiceAction, PetCommand, PetInstruction, PetState, Resident, WorldEvent } from '@blue-star/world-sdk'
 import type { DesktopView, ModelSettings } from '../src/bridge'
 import { decide } from './planner'
 import { modelTurn } from './model'
 import { pairingLink, readInvitation, serviceURL } from './links'
+
+type PendingCommand = PetCommand | (LifeChoiceAction & { request_id: string })
 
 interface Connection {
   world: string
@@ -14,7 +16,7 @@ interface Connection {
   token: string
   code?: string
   resident?: Resident
-  pending?: PetCommand
+  pending?: PendingCommand
 }
 interface Archive {
   connection?: Connection
@@ -24,6 +26,7 @@ interface Archive {
 export class Companion {
   private archive: Archive = { model: { url: '', name: '' } }
   private snapshot?: PetState
+  private lifeReceipt?: WorldEvent
   private message = ''
   private offline = false
   private running = false
@@ -50,6 +53,8 @@ export class Companion {
       state: this.snapshot,
       error: this.message,
       offline: this.offline,
+      confirming: !!c?.pending,
+      lifeReceipt: this.lifeReceipt,
       model: { url: m.url, name: m.name, hasKey: !!m.key },
     }
   }
@@ -131,10 +136,11 @@ export class Companion {
     const ticket = await this.api(c).invite(AbortSignal.timeout(10000))
     return pairingLink(c.world, c.station, ticket.code, c.resident!.id)
   }
-  station() {
+  station(place?: string) {
     const c = this.credentials()
     const url = new URL(c.station)
-    url.searchParams.set('resident', c.resident!.id)
+    if (place) url.searchParams.set('place', place)
+    else url.searchParams.set('resident', c.resident!.id)
     return url.href
   }
   configure(input: ModelSettings) {
@@ -153,6 +159,7 @@ export class Companion {
     await this.api(c).unlink(AbortSignal.timeout(10000))
     this.archive.connection = undefined
     this.snapshot = undefined
+    this.lifeReceipt = undefined
     this.message = ''
     this.offline = false
     this.save()
@@ -161,10 +168,14 @@ export class Companion {
   private async flush(c: Connection) {
     const pending = c.pending
     if (!pending) return
+    const api = this.api(c)
+    let receipt
     try {
-      await this.api(c).command(pending, AbortSignal.timeout(10000))
+      const signal = AbortSignal.timeout(10000)
+      if ('type' in pending) receipt = await api.lifeAction(pending, signal)
+      else await api.command(pending, signal)
     } catch (e) {
-      if (!(e instanceof WorldAPIError) || e.status >= 500) throw e
+      if (!(e instanceof WorldAPIError) || e.status >= 500 || e.status === 408 || e.status === 429) throw e
       if (c.pending === pending) {
         delete c.pending
         this.save()
@@ -173,18 +184,54 @@ export class Companion {
     }
     if (c.pending === pending) {
       delete c.pending
+      if (receipt && this.archive.connection === c) this.lifeReceipt = receipt
       this.save()
     }
+    return receipt
+  }
+  private stage(c: Connection, pending: PendingCommand) {
+    if (c.pending) throw new Error('上一条指令正在确认，请稍候。')
+    c.pending = pending
+    try {
+      this.save()
+    } catch (error) {
+      delete c.pending
+      throw error
+    }
+    this.emit()
   }
   async command(instruction: PetInstruction) {
     const c = this.credentials()
-    if (c.pending) throw new Error('上一条指令正在确认，请稍候。')
-    c.pending = { ...instruction, request_id: randomUUID() }
-    this.save()
+    this.stage(c, { ...instruction, request_id: randomUUID() })
     try {
       await this.flush(c)
       await this.refresh()
     } finally {
+      this.emit()
+      this.schedule(100)
+    }
+  }
+  async lifeAction(action: LifeChoiceAction) {
+    const c = this.credentials()
+    const target = 'target' in action ? action.target : ''
+    const text = 'text' in action ? action.text : ''
+    const choice = this.snapshot?.observation.life?.choices.find((option) =>
+      option.type === action.type && (option.target || '') === (target || '') &&
+      Boolean(option.prompt) === Boolean(text?.trim()),
+    )
+    if (!choice) throw new Error('这项行动已变化，请重新选择。')
+    this.stage(c, { ...action, request_id: randomUUID() })
+    try {
+      const receipt = await this.flush(c)
+      if (!receipt) throw new Error('暂未收到行动回执。')
+      // A failed read after a successful write must not invite a second submission.
+      await this.refresh().catch(() => { this.message = '行动已记下，正在重新读取河岸。' })
+      return receipt
+    } catch (error) {
+      if (c.pending) throw new Error('正在确认行动。重新连接后会自动核对回执。')
+      throw error
+    } finally {
+      this.emit()
       this.schedule(100)
     }
   }

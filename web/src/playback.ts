@@ -20,7 +20,7 @@ export function usePlayback() {
   const steps = computed(() => clip.value?.events ?? [])
   const event = computed(() => steps.value[position.value] ?? null)
   const world = computed(() => clip.value
-    ? applyEvents(clip.value.initial, steps.value.slice(0, position.value + 1)) : null)
+    ? applyEvents(clip.value.initial, steps.value.slice(0, position.value + 1), event.value?.id, clip.value.item_frames) : null)
   let timer: number | undefined
   let due = 0
   let remaining = 0

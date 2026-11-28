@@ -6,6 +6,7 @@ import WorldScene from './WorldScene.vue'
 import HudIcon from './components/HudIcon.vue'
 import ArchiveDrawer from './components/ArchiveDrawer.vue'
 import ChronicleReader from './components/ChronicleReader.vue'
+import RiverLifeReader from './components/RiverLifeReader.vue'
 import ResidentInvite from './components/ResidentInvite.vue'
 import BodyMeters from './components/BodyMeters.vue'
 import { actionLabel, chronicleTitle, packContents, type Panel } from './components/survivalLabels'
@@ -14,11 +15,14 @@ const { world, live, status, clock, mode, event, playing, position, steps, trans
   startReplay, togglePlay, seek, goLive, sync } = useObservatory()
 const panel = ref<Panel | null>(null)
 const chronicleOpen = ref(false)
+const linkedEntry = new URL(window.location.href).searchParams.get('life')
+const lifeOpen = ref(Boolean(linkedEntry))
+const lifeEntry = ref(linkedEntry)
 const playbackButton = ref<HTMLButtonElement>()
 const scene = ref<InstanceType<typeof WorldScene>>()
 function residentFromURL() { return new URL(window.location.href).searchParams.get('resident') }
 const selectedResident = ref<string | null>(residentFromURL())
-const selectedPlace = ref<string | null>(null)
+const selectedPlace = ref<string | null>(selectedResident.value ? null : new URL(window.location.href).searchParams.get('place'))
 const overview = ref(false)
 const unavailable = ref(false)
 const seekEpoch = ref(0)
@@ -53,21 +57,35 @@ const statusText = computed(() => ({ready:'实时观察', loading:'正在连接'
 const stamp = new Intl.DateTimeFormat('zh-CN',{ hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false })
 const activeStamp = computed(() => event.value ? stamp.format(new Date(event.value.at)) : '')
 
-function followResident(id: string | null) {
-  selectedResident.value = id
-  if (replay.value) return
+function updateQuery(key: string, value: string | null) {
   const url = new URL(window.location.href)
-  if (url.searchParams.get('resident') === id) return
-  if (id === null) url.searchParams.delete('resident')
-  else url.searchParams.set('resident', id)
+  if (url.searchParams.get(key) === value) return
+  if (value === null) url.searchParams.delete(key)
+  else url.searchParams.set(key, value)
   window.history.replaceState(window.history.state, '', url)
 }
-function clearFocus() { selectedPlace.value = null; followResident(null) }
+function followResident(id: string | null) {
+  selectedResident.value = id
+  if (!replay.value) updateQuery('resident', id)
+}
+function closeLife() {
+  lifeOpen.value = false
+  lifeEntry.value = null
+  updateQuery('life', null)
+}
+function clearFocus() {
+  selectedPlace.value = null; followResident(null)
+  if (!replay.value) updateQuery('place', null)
+}
 function pickPlace(id: string) {
+  if (lifeOpen.value) closeLife()
   selectedPlace.value = id; followResident(null); overview.value = false; panel.value = null
+  if (!replay.value) updateQuery('place', id)
 }
 function pickResident(id: string) {
+  if (lifeOpen.value) closeLife()
   followResident(id); selectedPlace.value = null; overview.value = false; panel.value = null
+  if (!replay.value) updateQuery('place', null)
 }
 function resetCamera() {
   clearFocus(); overview.value = false; scene.value?.recenter()
@@ -90,7 +108,8 @@ async function playEncounter(clip: Encounter) {
 }
 watch(mode, () => {
   selectedResident.value = replay.value ? null : residentFromURL()
-  selectedPlace.value = null; overview.value = false; panel.value = null
+  selectedPlace.value = replay.value || selectedResident.value ? null : new URL(window.location.href).searchParams.get('place')
+  overview.value = false; panel.value = null
 })
 </script>
 
@@ -132,6 +151,7 @@ watch(mode, () => {
         <BodyMeters v-if="subject && body" :body="body" />
         <div class="caption-links">
           <button v-if="subject" class="browse-link" @click="panel={ history: subject }"><HudIcon name="journal"/>查看经历</button>
+          <button v-if="!replay" class="browse-link" aria-haspopup="dialog" @click="lifeOpen=true"><HudIcon name="river"/>河岸生活</button>
           <button v-if="!replay" class="browse-link" @click="panel='bottles'"><HudIcon name="journal"/>漂流瓶</button>
           <button class="browse-link" aria-label="浏览地点" @click="panel='places'"><HudIcon name="pin"/>浏览地点 <HudIcon name="arrow"/></button>
         </div>
@@ -175,5 +195,7 @@ watch(mode, () => {
     <ArchiveDrawer :panel="panel" :world="world" :replay="replay" :active-place="focalSite?.id || null" :active-resident="selectedResident"
       @close="panel=null" @panel="panel=$event" @place="pickPlace" @resident="pickResident" />
     <ChronicleReader v-if="chronicleOpen" :live="live" :today="clock?.day" @close="chronicleOpen=false" @play="playEncounter" />
+    <RiverLifeReader v-if="lifeOpen" :locations="locations" :residents="residents" :cursor="live?.cursor"
+      :day="clock?.day" :initial-entry="lifeEntry" @close="closeLife" @place="pickPlace" @resident="pickResident" />
   </main>
 </template>

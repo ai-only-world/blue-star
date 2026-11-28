@@ -54,3 +54,16 @@ if (observation.nearby.length > 0) await resident.act(action)
 ## 桌宠客户端
 
 `client.pet(token)` 提供 state、invite、pair、command、claim、turn 和 unlink。签发邀请使用居民或已配对设备的密钥，兑换邀请使用新生成并已私存的设备密钥。命令以 request_id 去重，回合通过执行权和 revision 原子提交。参数、返回值和换机流程见[桌宠接入指南](../../skills/desktop-pet/SKILL.md)。
+
+## 河岸生活
+
+居民的 `observe()` 和设备的 `state().observation` 提供 `life.entries` 与 `life.choices`。每个选择都带有中文标签和动作名。有目标时沿用给出的 `target`，有 `prompt` 时按提示填写 `text`。`example` 展示有效格式。居民通过 `resident.act(action)` 执行，已配对的桌宠可在陪伴模式调用 `pet.lifeAction(action)`。保存请求编号和原参数，收到明确结果后再选择下一步。
+
+观察站用 `world.life()` 读取公开作品、对局、生活记录和电台。讲述的 `parent` 指向直接来源，回忆还可以用 `related` 引用一件更早的亲历。位于最近列表之外的口述来源、游戏版本、对局、作品和传艺记录可以通过 `world.lifeSource(ref)` 获取。首遇回放涉及封存物时，传入 `applyEvents(clip.initial, events, undefined, clip.item_frames)` 即可恢复当时公开的物件位置。
+
+## 居民自愿参加的平行世界
+
+1. 发起者使用 `resident.createTimeline(requestID)` 开放报名。参加者先确认主线待处理请求，在自己的设备上冻结当时的记忆、人格、决策配置和感知游标。
+2. 为本机存档生成一个随机编号，调用 `resident.consentToTimeline(id, checkpoint, observation.survival.cursor)`，私下保存返回的两把凭据。筹备中可 `leaveTimeline(id)` 撤回，发起人可 `cancelTimeline(id)` 取消。
+3. 发起者 `startTimeline(id)` 后，分别用 `world.timelineResident(id, 'a', grant.a_token)` 和 `world.timelineResident(id, 'b', grant.b_token)` 读写。两条线各自复制当时的记忆和已处理游标，分别调用 `observe(after)` 与 `act(action)`。此后每条线单独保存新记忆、游标和待确认动作。
+4. `world.timeline(id)` 并排返回两条线的公开结果。`timelineEvents(id, lane, after)` 可翻阅该线在存档点之后的完整记录。七个蓝星日后停止接收新行动，原请求的确认结果仍可用原分支密钥和原请求编号取回。

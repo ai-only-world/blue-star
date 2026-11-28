@@ -26,6 +26,7 @@ var genesis string
 // Independent connection pools let observers read a WAL snapshot while a
 // resident acts. Immediate write transactions serialize validation and commit.
 type Store struct {
+	timelines      timelineFiles
 	reader, writer *sql.DB
 	operationsID   string
 	rules          worldRules
@@ -73,7 +74,7 @@ func openWorldClock(path string, daySeconds int64, now func() time.Time) (*Store
 		return nil, err
 	}
 	reader.SetMaxOpenConns(4)
-	s := &Store{reader: reader, writer: writer, daySeconds: daySeconds, now: now}
+	s := &Store{reader: reader, writer: writer, daySeconds: daySeconds, now: now, timelines: timelineFiles{dir: abs + ".timelines"}}
 	if err = s.init(); err != nil {
 		s.Close()
 		return nil, err
@@ -104,6 +105,14 @@ func (s *Store) init() error {
 	if err != nil {
 		return fmt.Errorf("loading world rules: %w", err)
 	}
+	for _, schema := range []string{workshopSchema, rivergameSchema, riverlifeSchema, keepsakeSchema, riverstorySchema, timelineSchema} {
+		if _, err = tx.Exec(schema); err != nil {
+			return fmt.Errorf("initializing resident activities: %w", err)
+		}
+	}
+	if err = upgradeRiverSwaps(tx); err != nil {
+		return fmt.Errorf("upgrading resident shifts: %w", err)
+	}
 	if err = s.initSurvival(tx); err != nil {
 		return fmt.Errorf("initializing survival: %w", err)
 	}
@@ -113,7 +122,9 @@ func (s *Store) init() error {
 	return s.reader.Ping()
 }
 
-func (s *Store) Close() error { return errors.Join(s.reader.Close(), s.writer.Close()) }
+func (s *Store) Close() error {
+	return errors.Join(s.timelines.close(), s.reader.Close(), s.writer.Close())
+}
 
 var tokenPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 var identifierPattern = regexp.MustCompile("^[a-zA-Z0-9._-]{1,80}$")

@@ -27,7 +27,7 @@ const loading = ref(false)
 const failed = ref(false)
 const labels = computed(() => props.replay ? { places: panelNames.places, residents: panelNames.residents, events: panelNames.events } : panelNames)
 const group = ref('')
-const groupNames = { travel:'行走与交流', survival:'采集与生存', camp:'营建与物资', tribe:'部落与约定' }
+const groupNames = { travel:'行走与交流', survival:'采集与生存', camp:'营建与物资', tribe:'部落与约定', life:'河岸生活' }
 const survival = computed(() => props.replay ? undefined : props.world?.survival)
 const bodyById = computed(() => new Map(survival.value?.bodies.map(b => [b.resident_id, b])))
 const locations = computed(() => props.world?.locations ?? [])

@@ -1,5 +1,12 @@
 import type { PetState } from '@blue-star/world-sdk'
 
+const reaches: Record<string, string> = {
+  spring: '林间河源', shoal: '卵石浅滩', bend: '柳湾', reeds: '芦苇岸', mouth: '下游湿地',
+}
+export function placeName(id: string) {
+  return reaches[id] ?? id
+}
+
 export const goods: Record<string, string> = {
   berries: '浆果',
   meat: '猎获食物',

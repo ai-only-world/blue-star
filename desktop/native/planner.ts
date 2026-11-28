@@ -1,4 +1,4 @@
-import type { PetState, PetTurn } from '@blue-star/world-sdk'
+import type { LifeActionType, LifeChoice, PetState, PetTurn } from '@blue-star/world-sdk'
 
 type Intent = NonNullable<PetTurn['action']>
 
@@ -18,6 +18,41 @@ function pathsFrom(state: PetState) {
     }
   }
   return paths
+}
+
+const responses = ['game_move', 'gift_open', 'radio_answer', 'work_teach', 'game_accept', 'trip_arrive']
+const visits = ['work_ask', 'game_invite', 'work_test', 'game_learn', 'riddle_read', 'song_sing', 'rumor_tell']
+
+function playOnBank(state: PetState): Intent | undefined {
+  const o = state.observation
+  const offers = o.life?.choices
+  if (!offers?.length) return
+  const direction = offers.find((c) => c.type === 'move' && c.kind === 'trip')
+  if (direction?.target && o.location.exits.includes(direction.target))
+    return { type: 'move', target: direction.target }
+
+  const temperament = Array.from(o.self.name).reduce((n, char) => n + char.codePointAt(0)!, 0)
+  const recent = state.journal.slice(-8)
+  const isVisit = (state.revision + temperament) % 4 === 0
+  const next = offers.filter((c): c is LifeChoice & { type: LifeActionType } =>
+    responses.includes(c.type) || (isVisit && visits.includes(c.type) && !recent.some((e) => e.kind === c.type)),
+  )
+  const replies = next.filter((c) => responses.includes(c.type))
+  const list = replies.length ? replies : next
+  if (!list.length) return
+  const offer = list[temperament % list.length]
+  const action: Intent = { type: offer.type }
+  if (offer.target) action.target = offer.target
+  if (offer.prompt) {
+    if (offer.type === 'radio_answer') {
+      action.text = '我到了' + o.location.name + '，背包里' +
+        (o.inventory.length ? '带着' + o.inventory.map((item) => item.name).slice(0, 3).join('、') : '还没有独件物品') + '。'
+    } else {
+      if (!offer.example) return
+      action.text = offer.example
+    }
+  }
+  return action
 }
 
 function nextAction(state: PetState): Intent | null {
@@ -74,6 +109,8 @@ function nextAction(state: PetState): Intent | null {
     if (!food && site.resources.berries) return { type: 'gather', target: 'berries' }
     const stranger = o.nearby.find((peer) => !state.contacts[peer.id])
     if (stranger) return { type: 'say', text: stranger.name + '，你好！我是' + o.self.name + '。' }
+    const visit = playOnBank(state)
+    if (visit) return visit
   }
   const candidates = [...paths.keys()].sort(
     (a, b) => (state.places[a]?.seen ?? -1) - (state.places[b]?.seen ?? -1),

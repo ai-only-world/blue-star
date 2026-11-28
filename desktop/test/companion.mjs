@@ -215,3 +215,131 @@ test(
       .toBe(resident.id)
   },
 )
+
+test('paired resident authors a game and listens to a sourced evening interview', { timeout: 90000 }, async t => {
+  const data = await mkdtemp(path.join(tmpdir(), 'blue-star-river-den-'))
+  const addr = '127.0.0.1:' + await port()
+  const world = 'http://' + addr
+  const bin = path.join(data, process.platform === 'win32' ? 'world.exe' : 'world')
+  execFileSync('go', ['build', '-o', bin, '.'], { cwd: path.join(repo, 'server') })
+  const server = spawn(bin, [], { env: { ...process.env, ADDR: addr, DB_PATH: path.join(data, 'river.db'), WORLD_DAY_SECONDS: '24' } })
+  const exit = once(server, 'exit')
+  let app
+  t.after(async () => {
+    if (app) await app.close()
+    server.kill()
+    await exit
+    await rm(data, { recursive: true, force: true })
+  })
+  const client = createWorldClient(world)
+  await expect.poll(async () => !!(await client.survival().catch(() => null))).toBe(true)
+  const token = createResidentToken()
+  const host = client.resident(token)
+  const guest = client.resident(createResidentToken())
+  const reporter = await host.join((await host.onboarding()).names[0])
+  const visitor = await guest.join((await guest.onboarding()).names[0])
+  await host.act({ request_id: 'field-stone', type: 'take', target: 'shoal-pebble' })
+  await guest.act({ request_id: 'reach-host', type: 'move', target: reporter.location_id })
+  const ticket = await client.pet(token).invite()
+  const link = new URL('bluestar-pet://pair')
+  link.search = new URLSearchParams({ world, station: world, resident: reporter.id }).toString()
+  link.hash = ticket.code
+  app = await electron.launch({
+    executablePath,
+    args: [...(process.env.PET_EXECUTABLE ? [] : [desktop]), '--user-data-dir=' + path.join(data, 'device'), '--use-mock-keychain', link.href],
+  })
+  await expect.poll(() => app.windows().some(w => w.url().endsWith('#den'))).toBe(true)
+  const panel = app.windows().find(w => w.url().endsWith('#den'))
+  const errors = []
+  panel.on('pageerror', e => errors.push(e.message))
+  await panel.evaluate(() => window.pet.panel(true))
+  await panel.getByRole('button', { name: '河岸', exact: true }).click()
+  await panel.getByLabel('选择玩法').selectOption('letter')
+  await panel.getByRole('button', { name: '把卵石留给未来' }).click()
+  await panel.getByLabel('等待几个蓝星日').fill('100')
+  await panel.getByLabel('留在信物上的线索').fill('这是一件河岸信物。')
+  await panel.getByLabel('作者的本意').fill('河的两岸｜都会记得这块石头。')
+  await panel.getByRole('button', { name: '让' + reporter.name + '行动' }).click()
+  await expect.poll(async () => (await host.observe()).inventory.some(i => i.id === 'shoal-pebble')).toBe(false)
+  assert.doesNotMatch(JSON.stringify(await client.residentEvents(reporter.id)), /都会记得/)
+  await panel.getByLabel('选择玩法').selectOption('game')
+  await panel.getByRole('button', { name: '发明河岸游戏' }).click()
+  await panel.getByLabel('游戏名字').fill('苇岸十二石')
+  await panel.getByLabel('石子总数').fill('12')
+  await panel.getByLabel('败者送给胜者的礼物').selectOption('berries')
+  // Lose the first successful response, after the world has committed the game.
+  await app.evaluate(() => {
+    const send = globalThis.fetch
+    globalThis.riverRequests = []
+    globalThis.fetch = async (url, options) => {
+      const response = await send(url, options)
+      if (String(url).endsWith('/api/pet/life/actions') && response.ok) {
+        globalThis.riverRequests.push(JSON.parse(options.body).request_id)
+        if (globalThis.riverRequests.length === 1) {
+          await response.arrayBuffer()
+          throw new TypeError('The acknowledgement was lost')
+        }
+        globalThis.fetch = send
+      }
+      return response
+    }
+  })
+  await panel.getByRole('button', { name: '让' + reporter.name + '行动' }).click()
+  const observed = async () => (await host.observe()).life.entries.find(e => e.title === '苇岸十二石')
+  await expect.poll(async () => (await observed())?.text).toContain('12')
+  assert.match((await observed()).text, /浆果/)
+  await expect(panel.locator('.river-result')).toContainText('苇岸十二石')
+  const retries = await app.evaluate(() => globalThis.riverRequests)
+  assert.ok(retries.length >= 2)
+  assert.equal(new Set(retries).size, 1)
+  assert.equal((await client.residentEvents(reporter.id)).events.filter(e => e.type === 'game_publish').length, 1)
+  await panel.getByRole('button', { name: '我的见闻' }).click()
+  await expect(panel.getByRole('heading', { name: '苇岸十二石' })).toBeVisible()
+
+  // The real world opens radio publishing at 18:00 on its clock.
+  await expect.poll(async () => {
+    const { hour } = (await client.survival()).clock
+    return hour >= 18 && hour < 20
+  }, { timeout: 32000, intervals: [100, 250] }).toBe(true)
+  const q = await host.act({ request_id: 'field-question', type: 'radio_ask', target: visitor.id, text: '你带回了什么？' })
+  const reply = await guest.act({ request_id: 'field-answer', type: 'radio_answer', target: 'event-' + q.id, text: '一把沿岸捡的白石子。' })
+  await host.act({ request_id: 'edition', type: 'radio_publish', target: 'event-' + reply.id, text: '今晚和我们去一次卵石浅滩。' })
+  await panel.evaluate(() => window.pet.refresh())
+  await panel.getByRole('button', { name: '蓝星电台' }).click()
+  const player = panel.getByRole('region', { name: '蓝星电台' })
+  const play = player.getByRole('button', { name: '收听节目' })
+  await expect(play).toBeVisible()
+  await expect(player.getByText('正在读取系统声音…')).toHaveCount(0)
+  if (await play.isEnabled()) {
+    await play.click()
+    await expect(player.getByRole('status')).toHaveText('正在播音')
+    t.diagnostic('The local Chinese system voice started the recorded interview.')
+    await player.getByRole('button', { name: '停止收听' }).click()
+    await expect(play).toBeEnabled()
+  } else {
+    await expect(player.getByText('在系统语音设置中添加中文声音后可收听。')).toBeVisible()
+  }
+  await expect(player.getByText('你带回了什么？', { exact: true })).toBeVisible()
+  await expect(player.getByText('一把沿岸捡的白石子。', { exact: true })).toBeVisible()
+  await app.evaluate(({ shell }) => {
+    shell.openExternal = async href => { globalThis.openedRiverURL = href }
+  })
+  await player.getByRole('button', { name: '去观察站看这段河岸' }).click()
+  const destination = new URL(await app.evaluate(() => globalThis.openedRiverURL))
+  assert.equal(destination.origin, world)
+  assert.equal(destination.searchParams.get('place'), reporter.location_id)
+  await mkdir(results, { recursive: true })
+  await panel.locator('.pages').evaluate(el => el.scrollTo(0, 0))
+  await panel.screenshot({ path: path.join(results, 'river-radio.png') })
+
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('#den')).setSize(362, 470)
+  })
+  await panel.getByRole('button', { name: '参与活动' }).click()
+  await panel.getByLabel('选择玩法').selectOption('shore')
+  const scope = panel.getByRole('list', { name: '当前可选行动' })
+  assert.ok(await scope.getByRole('button').count() > 0)
+  assert.ok(await panel.locator('.pages').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await panel.screenshot({ path: path.join(results, 'river-activities.png') })
+  assert.deepEqual(errors, [])
+})

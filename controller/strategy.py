@@ -1,6 +1,7 @@
 """A model-free resident. Decisions use only this resident's senses and journal."""
 
 from collections import deque
+from life import held_bottles_after_turn, leisure
 
 
 def first_step(here, atlas, destination):
@@ -58,6 +59,12 @@ def decide(profile, observation, memory):
     }
     met = dict(memory.get("met", {}))
     journal = {**memory, "turn": turn, "atlas": atlas, "met": met}
+    held = held_bottles_after_turn(memory)
+    journal.pop('release_target', None)
+    if held:
+        journal['held_bottles'] = held
+    else:
+        journal.pop('held_bottles', None)
     requests = {
         peer: since for peer, since in memory.get("requests", {}).items()
         if peer in neighbors and turn - since <= 6
@@ -121,6 +128,21 @@ def decide(profile, observation, memory):
         if peer_id not in met:
             met[peer_id] = {"name": person["name"], "place": here, "day": day}
             return do("say", text=f'{person["name"]}，我叫{name}。我在{location["name"]}看到了你。')
+
+    # A found bottle can cross the next stretch with its finder. Only the
+    # pickup receipt gives this resident reason to believe it is holding one.
+    if held and (here != journal.get('bottle_bank') or turn >= journal.get('release_turn', 0)):
+        journal['release_target'] = held[0]
+        return do('bottle_release', held[0])
+    for bottle in observation.get('bottles', []):
+        if not held and bottle['id'] != journal.get('last_bottle') and temperament % 4 != 3:
+            journal.update(last_bottle=bottle['id'], bottle_bank=here, release_turn=turn + 4)
+            return do('bottle_pick', bottle['id'])
+
+    if food >= reserve:
+        activity = leisure(profile, observation, journal, temperament)
+        if activity or turn <= journal.get('wait_for_peer', 0):
+            return activity, journal
 
     tribes_here = [t for t in survival["tribes"] if t["location_id"] == here]
     if group:

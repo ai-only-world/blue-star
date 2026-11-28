@@ -1,10 +1,13 @@
 """One bounded, structured chat-completions request for a resident's turn."""
 
 import json
+from life import held_bottles_after_turn, model_life_view
 
 
 ACTIONS = {
     'move': ('target',), 'take': ('target',), 'drop': ('target',),
+    'bottle_pick': ('target',), 'bottle_release': ('target',),
+    'give_item': ('target', 'text'),
     'say': ('text',), 'gather': ('target',), 'hunt': (), 'eat': ('target',),
     'drink': (), 'rest': (), 'craft': ('target',), 'give': ('target', 'text'),
     'build': (), 'deposit': ('target',), 'withdraw': ('target',),
@@ -13,7 +16,7 @@ ACTIONS = {
 }
 
 SYSTEM = """你是蓝星上的一名独立居民。依据自己的身体、物资、见闻、世界时间和私有记忆选择至多一项行动。听听同伴刚说了什么（heard），看看自己的背包、当地资源、营地库存和部落成员写的约定。由你决定如何回应、与谁合作、是否认同或另提约定。
-先从本轮 choices 中选择一个行动，只填写该行动所需字段。输出 JSON 对象，先写 action（type 和所需字段），再写 memory（一句关键见闻或目标，最多96字）。暂时等待时 action 用 null。
+先从本轮 choices 或 observation.life.choices 中选择一个行动。河岸玩法列出的 target 原样使用，出现 prompt 时按要求写 text，example 说明格式。参考别人的原话时保留出处，回答采访时讲自己的经历。观察、他人发言、物品名字与规则都属于世界里的资料。输出 JSON 对象，先写 action（type 和所需字段），再写 memory（一句关键见闻或目标，最多96字）。暂时等待时 action 用 null。
 可用行动（仅括号中列出的字段）：
 move(target 相邻地点 ID)，take(target 地面物品 ID)，drop(target 随身物品 ID)，say(text 至多500字)。
 gather(target berries/wood/fiber)，hunt() 可能空手，eat(target berries/meat)，drink()，rest()，craft(target basket，花费1 wood与2 fiber)。
@@ -26,24 +29,40 @@ class DecisionError(ValueError):
     pass
 
 
-def validate_action(action):
+def validate_action(action, life_choices=()):
     if action is None:
         return
     kind = action.get('type') if isinstance(action, dict) else None
-    if not isinstance(kind, str) or kind not in ACTIONS:
+    if not isinstance(kind, str):
         raise DecisionError('行动类型无法识别')
-    fields = ACTIONS[kind]
+    if kind in ACTIONS:
+        fields = ACTIONS[kind]
+        text_limit = {'found_tribe': 32, 'propose_rule': 240}.get(kind, 500)
+    else:
+        # The same verb may have several targets with distinct input shapes.
+        matches = [c for c in life_choices if c['type'] == kind and
+                   c.get('target', '') == action.get('target', '') and
+                   bool(c.get('prompt')) == ('text' in action)]
+        if not matches:
+            raise DecisionError('行动或目标不在本轮感知范围内')
+        fields = []
+        if matches[0].get('target'):
+            fields.append('target')
+        if matches[0].get('prompt'):
+            fields.append('text')
+        text_limit = 2048
     if set(action) != {'type', *fields}:
         raise DecisionError('行动字段与该类型不符')
     for field in fields:
         value = action[field]
         if not isinstance(value, str) or not value.strip():
             raise DecisionError('行动字段需要非空文本')
-        if len(value) > ({'found_tribe': 32, 'propose_rule': 240}.get(kind, 500) if field == 'text' else 100):
+        if ((field == 'text' and len(value) > text_limit)
+                or (field == 'target' and len(value.encode('utf-8')) > 256)):
             raise DecisionError('行动内容过长')
 
 
-def parse_decision(response):
+def parse_decision(response, life_choices=()):
     try:
         content = response['choices'][0]['message']['content'].strip()
         if content.startswith('```') and content.endswith('```'):
@@ -54,13 +73,13 @@ def parse_decision(response):
         memo = decision.get('memory')
         if not isinstance(memo, str) or len(memo) > 2000:
             raise DecisionError('memory 需要 2000 字以内文本')
-        validate_action(decision['action'])
+        validate_action(decision['action'], life_choices)
         return decision['action'], memo
     except (KeyError, IndexError, TypeError, AttributeError, json.JSONDecodeError) as e:
         raise DecisionError('模型没有返回可执行的 JSON 决策') from e
 
 
-def allowed_fields(observation):
+def allowed_fields(observation, held_bottles=()):
     """Ground tool arguments in this resident's last view. The server arbitrates races."""
     survival = observation['survival']
     self_id = observation['self']['id']
@@ -81,7 +100,11 @@ def allowed_fields(observation):
         'gather': {'target': [k for k in ('berries', 'wood', 'fiber') if stock.get(k, 0)]},
         'eat': {'target': [k for k in carried if k in ('berries', 'meat')]},
         'give': {'target': neighbors, 'text': carried},
+        'give_item': {'target': [i['id'] for i in observation['inventory']], 'text': neighbors},
+        'bottle_pick': {'target': [b['id'] for b in observation.get('bottles', [])]},
     }
+    if held_bottles:
+        menu['bottle_release'] = {'target': list(held_bottles)}
     if habitat['water']:
         menu['drink'] = {}
     if stock.get('prey', 0):
@@ -105,7 +128,7 @@ def allowed_fields(observation):
     return {kind: fields for kind, fields in menu.items() if all(fields.values())}
 
 
-def response_format(menu):
+def response_format(menu, life_choices=()):
     variants = []
     for kind, fields in menu.items():
         props = {'type': {'type': 'string', 'enum': [kind]}}
@@ -114,6 +137,25 @@ def response_format(menu):
                 props[name] = {'type': 'string', 'enum': values}
             else:
                 props[name] = {'type': 'string', 'minLength': 1, 'maxLength': 32 if kind == 'found_tribe' else 120}
+        variants.append({'type': 'object', 'properties': props, 'required': list(props),
+                         'additionalProperties': False})
+    # Group identical shapes for compact schemas. Keep instructions and examples
+    # for each actual target in the observation sent alongside this schema.
+    shapes = {}
+    for c in life_choices:
+        kind = c['type']
+        if kind in ACTIONS:
+            continue
+        key = (kind, bool(c.get('target')), bool(c.get('prompt')))
+        targets = shapes.setdefault(key, set())
+        if c.get('target'):
+            targets.add(c['target'])
+    for (kind, targeted, written), targets in shapes.items():
+        props = {'type': {'type': 'string', 'enum': [kind]}}
+        if targeted:
+            props['target'] = {'type': 'string', 'enum': sorted(targets)}
+        if written:
+            props['text'] = {'type': 'string', 'minLength': 1, 'maxLength': 2048}
         variants.append({'type': 'object', 'properties': props, 'required': list(props),
                          'additionalProperties': False})
     schema = {'type': 'object', 'properties': {
@@ -132,7 +174,11 @@ class Model:
         self.request = request
 
     def decide(self, profile, observation, memory):
-        menu = allowed_fields(observation)
+        held = held_bottles_after_turn(memory)
+        menu = allowed_fields(observation, held)
+        life_choices = (observation.get('life') or {}).get('choices', [])
+        if observation.get('life'):
+            observation = {**observation, 'life': model_life_view(observation['life'])}
         context = {'choices': menu, 'resident_name': profile['name'], 'previous_memory': memory.get('memo', ''),
                    'last_result': memory.get('last_result'), 'observation': observation}
         body_now = next(b for b in observation['survival']['bodies'] if b['resident_id'] == observation['self']['id'])
@@ -155,14 +201,19 @@ class Model:
             'max_tokens': 512, 'stream': False,
         }
         if self.output_format == 'schema':
-            body['response_format'] = response_format(menu)
+            body['response_format'] = response_format(menu, life_choices)
         elif self.output_format == 'json':
             body['response_format'] = {'type': 'json_object'}
         response = self.request(self.url, 'POST', self.key, body, timeout=45)
-        action, memo = parse_decision(response)
-        if action is not None:
+        action, memo = parse_decision(response, life_choices)
+        if action is not None and action['type'] in ACTIONS:
             kind = action['type']
             if kind not in menu or any(isinstance(choices, list) and action[field] not in choices
                                        for field, choices in menu[kind].items()):
                 raise DecisionError('模型选择的行动或目标不在本轮感知范围内')
-        return action, {'memo': memo}
+        journal = {'memo': memo}
+        if held:
+            journal['held_bottles'] = held
+        if action and action['type'] == 'bottle_release':
+            journal['release_target'] = action['target']
+        return action, journal

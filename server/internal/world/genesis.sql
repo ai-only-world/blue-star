@@ -62,3 +62,6 @@ CREATE INDEX IF NOT EXISTS chronicle_decisions ON events(target,kind,id)
     WHERE kind='found_tribe' OR kind='endorse_rule' OR kind='withdraw_rule';
 CREATE INDEX IF NOT EXISTS resident_path ON events(actor_id,id DESC) WHERE kind IN ('join','move');
 CREATE INDEX IF NOT EXISTS item_path ON events(target,id DESC) WHERE kind IN ('take','drop');
+CREATE INDEX IF NOT EXISTS replay_item_moves ON events(target,id DESC)
+    WHERE kind IN ('take','drop','give_item','bottle_pack','bottle_unpack','work_make','work_reproduce','work_dismantle','shop_serve');
+CREATE INDEX IF NOT EXISTS replay_item_births ON events(id) WHERE kind IN ('work_make','work_reproduce');

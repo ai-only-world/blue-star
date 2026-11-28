@@ -1,11 +1,11 @@
 package world
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"slices"
-	"sort"
 )
 
 // FirstEncounterClip restores resident and item positions before the first
@@ -17,6 +17,9 @@ type FirstEncounterClip struct {
 	EncounterEventID int64    `json:"encounter_event_id"`
 	LocationID       string   `json:"location_id"`
 	ResidentIDs      []string `json:"resident_ids"`
+	// Sealed transfers omit their individual items from the public event.
+	// These frames contain only the ordinary scene visible after each transfer.
+	ItemFrames map[int64][]SceneItem `json:"item_frames,omitempty"`
 }
 
 func sceneItems(ctx context.Context, tx *sql.Tx) ([]SceneItem, error) {
@@ -59,36 +62,66 @@ func residentsAt(ctx context.Context, tx *sql.Tx, cursor int64) ([]Resident, err
 	return residents, rows.Err()
 }
 
-// Item genesis is pinned to this save. Per item only the latest preceding
-// transfer matters, even when the encounter happened after years of history.
+// Start with the saved genesis and all objects made by this cursor. An item
+// may have left the ordinary inventory since then, even permanently. Read its
+// last public transfer or sealed custody change without consulting current stock.
 func (s *Store) itemsAt(ctx context.Context, tx *sql.Tx, cursor int64) ([]SceneItem, error) {
-	items := make([]SceneItem, len(s.rules.Items))
-	copy(items, s.rules.Items)
-	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	items := append([]SceneItem{}, s.rules.Items...)
+	rows, err := tx.QueryContext(ctx, `SELECT target,item_name FROM events
+		WHERE kind IN ('work_make','work_reproduce') AND id<=?`, cursor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item SceneItem
+		if err = rows.Scan(&item.ID, &item.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(items, func(a, b SceneItem) int { return cmp.Compare(a.ID, b.ID) })
 	if cursor == 0 {
 		return items, nil
 	}
+	latest, err := tx.PrepareContext(ctx, `WITH public_move AS (
+		SELECT e.id AS seq,
+			CASE WHEN e.kind='give_item' THEN d.request_text
+			     WHEN e.kind IN ('bottle_pack','work_dismantle','drop') THEN '' ELSE e.actor_id END AS owner,
+			CASE WHEN e.kind='drop' THEN e.location_id ELSE '' END AS place
+		FROM events e LEFT JOIN survival_events d ON d.event_id=e.id
+		WHERE e.target=?1 AND e.id<=?2
+			AND e.kind IN ('take','drop','give_item','bottle_pack','bottle_unpack','work_make','work_reproduce','work_dismantle','shop_serve')
+			AND (e.kind<>'shop_serve' OR e.item_name<>'')
+		ORDER BY e.id DESC LIMIT 1
+	), sealed_move AS (
+		SELECT e.id AS seq,m.owner,'' AS place FROM keepsake_item_moves m JOIN events e
+		  ON e.actor_id=m.actor AND e.request_id=m.request_id WHERE m.item=?1 AND e.id<=?2
+		ORDER BY e.id DESC LIMIT 1
+	)
+	SELECT owner,place FROM (
+		SELECT seq,owner,place FROM public_move
+		UNION ALL
+		SELECT seq,owner,place FROM sealed_move
+	) ORDER BY seq DESC LIMIT 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer latest.Close()
 	for i := range items {
-		var kind, actor, place string
-		err := tx.QueryRowContext(ctx, `SELECT e.kind,CASE WHEN e.kind='give_item' THEN d.request_text ELSE e.actor_id END,e.location_id
-			FROM events e LEFT JOIN survival_events d ON d.event_id=e.id
-			WHERE e.target=? AND e.id<=? AND e.kind IN ('take','drop','give_item','bottle_pack','bottle_unpack') ORDER BY e.id DESC LIMIT 1`,
-			items[i].ID, cursor).Scan(&kind, &actor, &place)
+		item := &items[i]
+		var owner, place string
+		err := latest.QueryRowContext(ctx, item.ID, cursor).Scan(&owner, &place)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if kind == "bottle_pack" {
-			items[i].OwnerID, items[i].LocationID = "", ""
-			continue
-		}
-		if kind != "drop" {
-			items[i].LocationID, items[i].OwnerID = "", actor
-		} else {
-			items[i].LocationID, items[i].OwnerID = place, ""
-		}
+		item.OwnerID, item.LocationID = owner, place
 	}
 	return slices.DeleteFunc(items, func(i SceneItem) bool { return i.OwnerID == "" && i.LocationID == "" }), nil
 }
@@ -150,6 +183,19 @@ func (s *Store) FirstEncounter(ctx context.Context) (*FirstEncounterClip, error)
 	}
 	if state.Items, err = s.itemsAt(ctx, tx, state.Cursor); err != nil {
 		return nil, err
+	}
+	for _, event := range clip.Events {
+		switch event.Type {
+		case "gift_add", "gift_open", "riddle_hide", "riddle_solve", "letter_seal", "letter_interpret":
+			frame, err := s.itemsAt(ctx, tx, event.ID)
+			if err != nil {
+				return nil, err
+			}
+			if clip.ItemFrames == nil {
+				clip.ItemFrames = make(map[int64][]SceneItem)
+			}
+			clip.ItemFrames[event.ID] = frame
+		}
 	}
 	return &clip, nil
 }

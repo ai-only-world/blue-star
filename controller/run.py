@@ -91,11 +91,17 @@ def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
 
+def profile_directory(directory, world, name):
+    return directory / digest(world) / digest(name)
+
+
+def resident_profile(world, name):
+    return {'name': name, 'character': digest(world + '|' + name)}
+
+
 @contextmanager
-def resident_state(directory, world, name, token_path=None):
-    directory = directory / digest(world) / digest(name)
+def locked_directory(directory):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = directory / 'state.json'
     with (directory / 'lock').open('a') as lock:
         try:
             if os.name == 'nt':
@@ -105,6 +111,14 @@ def resident_state(directory, world, name, token_path=None):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except (PermissionError, BlockingIOError) as e:
             raise ValueError('已有进程管理这位居民') from e
+        yield
+
+
+@contextmanager
+def resident_state(directory, world, name, token_path=None):
+    directory = profile_directory(directory, world, name)
+    path = directory / 'state.json'
+    with locked_directory(directory):
         token = None
         if token_path:
             token = Path(token_path).read_text().strip()
@@ -137,6 +151,13 @@ class Resident:
         save(self.path, self.state)
 
     def enter_world(self):
+        hold = self.state.get('timeline_hold')
+        if hold:
+            experiment = self.api('timelines/' + hold)['timeline']
+            if experiment['state'] == 'enrolling':
+                raise IdentityError('居民已为平行世界冻结记忆，待实验开始后可恢复主线，或通过 timeline.py leave 撤回。')
+            self.state.pop('timeline_hold')
+            self.persist()
         # Older profiles have a journal and cursor but no saved public ID.
         restoring = any(self.state.get(key) for key in
                         ('resident_id', 'resume_only', 'pending', 'memory', 'cursor'))
@@ -163,7 +184,7 @@ class Resident:
         self.state.update(resident_id=joined['id'], name=joined['name'])
         self.persist()
         self.resident_id = joined['id']
-        self.profile = {'name': joined['name'], 'character': digest(self.state['world'] + '|' + joined['name'])}
+        self.profile = resident_profile(self.state['world'], joined['name'])
 
     def submit_pending(self):
         pending = self.state['pending']
@@ -198,7 +219,7 @@ class Resident:
         clock = observation['survival']['clock']
         self.hour_seconds = max(0.25, min(90, clock['day_seconds'] / 24))
         action, memory = self.decide(self.profile, observation, self.state['memory'])
-        validate_action(action)
+        validate_action(action, (observation.get('life') or {}).get('choices', []))
         if action is None:
             self.state.update(cursor=observation['cursor'], memory=memory)
             self.persist()
@@ -213,6 +234,7 @@ class Resident:
 def run_one(args, name, token_path, decide, stop):
     try:
         with resident_state(args.state_dir, args.world, name, token_path) as (path, state):
+            state['decision'] = decision_settings(args)
             resident = Resident(path, state, decide)
             count, errors, last_ok = 0, 0, False
             while not stop.is_set() and (args.rounds == 0 or count < args.rounds):
@@ -253,18 +275,43 @@ def endpoint(raw):
     return raw.rstrip('/')
 
 
+def add_run_options(parser, *, inherit=False):
+    parser.add_argument('--mode', choices=('strategy','model'), default=None if inherit else 'strategy')
+    parser.add_argument('--model-url', type=endpoint, default=None if inherit else 'http://127.0.0.1:11434/v1')
+    parser.add_argument('--model', metavar='MODEL_ID')
+    parser.add_argument('--model-format', choices=('schema', 'json', 'prompt'), default=None if inherit else 'schema')
+    parser.add_argument('--interval', type=float, metavar='SECONDS', help='完成一轮后的等待秒数；默认每世界小时一轮')
+    parser.add_argument('--rounds', type=int, default=0, help='每位居民的轮数上限；默认持续运行')
+
+
+def decision_settings(args):
+    if args.mode == 'strategy':
+        return {'mode': 'strategy'}
+    return {'mode': 'model', 'model': args.model, 'model_url': args.model_url, 'model_format': args.model_format}
+
+
+def decision_for(args, parser):
+    if args.rounds < 0 or (args.interval is not None and (not math.isfinite(args.interval) or args.interval <= 0)):
+        parser.error('rounds 必须非负，interval 必须大于零')
+    if args.mode == 'model':
+        if not args.model:
+            parser.error('模型模式需要 --model MODEL_ID')
+        return Model(args.model_url, args.model, os.environ.get('BLUE_STAR_MODEL_KEY'), request, args.model_format).decide
+    from strategy import decide
+    return decide
+
+
+def default_state_dir():
+    return Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'blue-star/controller'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--world', type=endpoint, default='http://127.0.0.1:8080')
     parser.add_argument('--resident', action='append', default=[], metavar='ALIAS', help='居民的本地存档别名')
     parser.add_argument('--identity', action='append', default=[], metavar='ALIAS=TOKEN_FILE')
-    parser.add_argument('--state-dir', type=Path, default=Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'blue-star/controller')
-    parser.add_argument('--mode', choices=('strategy','model'), default='strategy')
-    parser.add_argument('--model-url', type=endpoint, default='http://127.0.0.1:11434/v1')
-    parser.add_argument('--model', metavar='MODEL_ID')
-    parser.add_argument('--model-format', choices=('schema', 'json', 'prompt'), default='schema')
-    parser.add_argument('--interval', type=float, metavar='SECONDS', help='完成一轮后的等待秒数；默认每世界小时一轮')
-    parser.add_argument('--rounds', type=int, default=0, help='每位居民的轮数上限；默认持续运行')
+    parser.add_argument('--state-dir', type=Path, default=default_state_dir())
+    add_run_options(parser)
     args = parser.parse_args()
     names = [(name, None) for name in args.resident]
     for value in args.identity:
@@ -276,14 +323,7 @@ def main():
         parser.error('请为每个本地居民存档指定不同的别名')
     if any(not name.strip() or name.strip() != name or len(name)>32 for name,_ in names):
         parser.error('居民存档别名应为1～32个字符')
-    if args.rounds < 0 or (args.interval is not None and (not math.isfinite(args.interval) or args.interval <= 0)):
-        parser.error('rounds 必须非负，interval 必须大于零')
-    if args.mode == 'model':
-        if not args.model:
-            parser.error('模型模式需要 --model MODEL_ID')
-        decide = Model(args.model_url, args.model, os.environ.get('BLUE_STAR_MODEL_KEY'), request, args.model_format).decide
-    else:
-        from strategy import decide
+    decide = decision_for(args, parser)
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda signum, frame: stop.set())

@@ -157,11 +157,13 @@ canvas:focus-visible {
 }
 .tabs {
   display: flex;
-  gap: 25px;
+  justify-content: space-between;
+  gap: 8px;
   padding: 0 23px;
   border-bottom: 1px solid var(--line);
 }
 .tabs button {
+  white-space: nowrap;
   height: 38px;
   padding: 0 1px;
   color: var(--muted);

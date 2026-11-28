@@ -57,6 +57,17 @@ func registerPet(store *world.Store, register func(string, string, bool, endpoin
 		return nil, store.UnpairPet(r.Context(), token)
 	})
 	register("/api/pet/commands", http.MethodPost, false, petWrite(store.CommandPet))
+	register("/api/pet/life/actions", http.MethodPost, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		token, err := bearer(r)
+		if err != nil {
+			return nil, err
+		}
+		var action world.Action
+		if err = readJSON(w, r, &action); err != nil {
+			return nil, err
+		}
+		return store.PetLifeAction(r.Context(), token, action)
+	})
 	register("/api/pet/claim", http.MethodPost, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		token, err := bearer(r)
 		if err != nil {

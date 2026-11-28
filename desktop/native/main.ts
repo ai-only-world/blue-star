@@ -15,7 +15,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { installedNotice, startUpdates } from './updates'
 import { Companion } from './companion'
-import type { PetInstruction } from '@blue-star/world-sdk'
+import type { LifeChoiceAction, PetInstruction } from '@blue-star/world-sdk'
 import type { ModelSettings } from '../src/bridge'
 
 const scheme = 'bluestar-pet'
@@ -200,13 +200,14 @@ function handlers() {
   ipcMain.handle('pet:pair', (_event, link: string) => runtime.pair(link))
   ipcMain.handle('pet:invite', () => runtime.invite())
   ipcMain.handle('pet:command', (_event, value: PetInstruction) => runtime.command(value))
+  ipcMain.handle('pet:life-action', (_event, action: LifeChoiceAction) => runtime.lifeAction(action))
   ipcMain.handle('pet:model', (_event, value: ModelSettings) => runtime.configure(value))
   ipcMain.handle('pet:unlink', () => runtime.unlink())
   ipcMain.handle('pet:bottles', () => runtime.bottles())
   ipcMain.handle('pet:reports', () => runtime.reports())
   ipcMain.handle('pet:complaint', (_event,input) => runtime.complaint(input))
   ipcMain.handle('pet:refresh', () => runtime.refresh())
-  ipcMain.handle('pet:station', () => shell.openExternal(runtime.station()))
+  ipcMain.handle('pet:station', (_event, place?: string) => shell.openExternal(runtime.station(place)))
   ipcMain.handle('pet:copy', (_event, value: string) => clipboard.writeText(value))
   ipcMain.on('pet:panel', (_event, open: boolean) => (open ? showDen() : den.hide()))
   ipcMain.on('pet:pointer', (event, interactive: boolean) => {

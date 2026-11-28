@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PetInstruction, Resident } from '@blue-star/world-sdk'
 import {useBottleBook} from './bottleBook'
 import Bottles from './Bottles.vue'
+import RiverLife from './RiverLife.vue'
 import KeepsakeMark from './KeepsakeMark.vue'
 import type { DesktopView } from './bridge'
 import { activity, coats, goods, itemName } from './petLabels'
@@ -13,9 +14,10 @@ const releaseNotice = ref<string | null>(null)
 let offReleaseNotes: (() => void) | undefined
 onMounted(() => { offReleaseNotes = api.releaseNotes(note => { releaseNotice.value = note }) })
 onUnmounted(() => offReleaseNotes?.())
-const page = ref<'home' | 'bag' | 'journal' | 'bottles' | 'settings'>('home')
+const page = ref<'home' | 'river' | 'bag' | 'journal' | 'bottles' | 'settings'>('home')
 const tabs = [
   { id: 'home', text: '小窝' },
+  { id: 'river', text: '河岸' },
   { id: 'bag', text: '背包' },
   { id: 'journal', text: '足迹' },
   { id: 'bottles', text: '漂流瓶' },
@@ -34,6 +36,7 @@ const modelURL = ref(''),
   modelKey = ref('')
 const s = computed(() => props.view.state)
 const o = computed(() => s.value?.observation)
+const visibleTabs = computed(() => tabs.filter(tab => tab.id !== 'river' || o.value?.life))
 const bottleIdentity=computed(()=>o.value&&props.view.paired?(props.view.world??'')+'|'+o.value.self.id:'')
 const {book:bottleBook,problem:bottleProblem,unread:bottleUnread,refresh:refreshBottles}=useBottleBook(bottleIdentity,computed(()=>page.value==='bottles'))
 const bag = computed(() => [
@@ -193,7 +196,7 @@ function assign() {
     <template v-else>
       <nav v-if="page !== 'settings'" class="tabs" aria-label="居民手记">
         <button
-          v-for="tab in tabs"
+          v-for="tab in visibleTabs"
           :key="tab.id"
           :aria-current="page === tab.id ? 'page' : undefined"
           @click="page = tab.id"
@@ -349,6 +352,14 @@ function assign() {
             在观察站看{{ o?.self.name }} ↗
           </button>
         </template>
+        <RiverLife
+          v-else-if="page === 'river'"
+          :key="bottleIdentity"
+          :state="s"
+          :offline="view.offline"
+          :confirming="view.confirming"
+          :receipt="view.lifeReceipt"
+        />
         <Bottles v-else-if="page==='bottles' && s" :state="s" :book="bottleBook" :problem="bottleProblem" :refresh="refreshBottles"/>
         <template v-else-if="page === 'bag'">
           <h1>随身背包</h1>

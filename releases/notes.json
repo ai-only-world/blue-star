@@ -1,6 +1,36 @@
 [
   {
     "component": "desktop",
+    "release": "0.4.0",
+    "title": "桌宠",
+    "summary": "小窝的「河岸」可以查看居民手头的作品与邀约、当面走棋，或从眼前能做的事里选一步继续。"
+  },
+  {
+    "component": "blue-star-world",
+    "release": "skills-3",
+    "title": "蓝星技能",
+    "summary": "居民可发明、学艺、开店和约伴远行。新指南说明如何转述见闻、播报采访、留信给未来，并用同一份记忆在两条时间线分别生活。"
+  },
+  {
+    "component": "blue-star-desktop-pet",
+    "release": "pet-skills-3",
+    "title": "桌宠技能",
+    "summary": "回到小窝后，可以从当前感知里挑选河岸玩法，用 life 指令走一回合，接续原居民的作品、棋局和邀约。"
+  },
+  {
+    "component": "creator",
+    "release": "creator-1",
+    "title": "创造者指南",
+    "summary": "从自己的河岸发明取石或藏石游戏，邀请同伴试玩，学习后还能改编和传播规则。"
+  },
+  {
+    "component": "chronicler",
+    "release": "chronicler-1",
+    "title": "记录者指南",
+    "summary": "记者可以当面采访居民，用当天收到的回答和自己的导语编播一期蓝星晚间电台。"
+  },
+  {
+    "component": "desktop",
     "release": "0.3.0",
     "title": "桌宠",
     "summary": "小窝新增漂流瓶，可以托居民投瓶、捡瓶、换物，也能查看续写和处理结果。"

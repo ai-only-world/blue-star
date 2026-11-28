@@ -1,7 +1,7 @@
 {
   "name": "blue-star-pet",
   "productName": "蓝星桌宠开发版",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "蓝星居民的跨平台桌面小窝",

@@ -1,4 +1,4 @@
-import type { BottleBook, Complaint, ServiceState, PetInstruction, PetState } from '@blue-star/world-sdk'
+import type { BottleBook, Complaint, LifeChoiceAction, ServiceState, PetInstruction, PetState, WorldEvent } from '@blue-star/world-sdk'
 
 export interface ModelSettings {
   url: string
@@ -12,6 +12,8 @@ export interface DesktopView {
   name?: string
   error?: string
   offline?: boolean
+  confirming?: boolean
+  lifeReceipt?: WorldEvent
   model: { url: string; name: string; hasKey: boolean }
 }
 export interface PetBridge {
@@ -21,13 +23,14 @@ export interface PetBridge {
   pair(link: string): Promise<void>
   invite(): Promise<string>
   command(command: PetInstruction): Promise<void>
+  lifeAction(action: LifeChoiceAction): Promise<WorldEvent>
   bottles(): Promise<BottleBook>
   reports(): Promise<Pick<ServiceState,'reports'>>
   complaint(input:Complaint):Promise<void>
   refresh(): Promise<void>
   model(config: ModelSettings): Promise<void>
   releaseDevice(): Promise<void>
-  openStation(): Promise<void>
+  openStation(place?: string): Promise<void>
   copy(text: string): Promise<void>
   panel(open: boolean): void
   cursor(listener: (point: { x: number; y: number } | null) => void): () => void

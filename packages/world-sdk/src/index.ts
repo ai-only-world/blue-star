@@ -4,6 +4,8 @@ import type { Survival, SurvivalIntent, WorldClock } from './survival.ts'
 export type * from './survival.ts'
 import type { PetState, PetCommand, PetTurn, PetPairing } from './pet.ts'
 export type * from './pet.ts'
+import type { LifeChoiceAction, LifeEntry, LifeIntent, LifeView, Timeline, TimelineSide, TimelineComparison, TimelineConsent } from './life.ts'
+export type * from './life.ts'
 
 export interface Location {
   id: string
@@ -44,6 +46,7 @@ export type Action = { request_id: string } & (
   | { type: 'say'; text: string }
   | SurvivalIntent
   | BottleIntent
+  | LifeIntent
 )
 
 export interface WorldEvent {
@@ -86,6 +89,8 @@ export interface Encounter {
   encounter_event_id: number
   location_id: string
   resident_ids: string[]
+  /** Visible items after sealed transfers, whose public events omit the contents. */
+  item_frames?: Record<number, WorldItem[]>
 }
 
 export interface ChronicleChapter {
@@ -109,6 +114,8 @@ export interface ChronicleCalendar {
 }
 
 export interface Observation {
+  /** Absent on servers predating resident activities. */
+  life?: LifeView
   self: Resident
   bottles?: Bottle[]
   location: Location
@@ -166,6 +173,7 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
   }
 
   const snapshot = (signal?: AbortSignal) => request<LiveSnapshot>('world', signal)
+  const timelinePath = (id: string) => 'timelines/' + encodeURIComponent(id)
   const events = (after: number, signal?: AbortSignal) => request<EventPage>('events?after=' + after, signal)
   async function survivalSince(after: number, tick: number, signal?: AbortSignal): Promise<Survival | null> {
     const response = await send('survival?after=' + after + '&tick=' + tick, signal)
@@ -179,6 +187,8 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
         await send('pet/' + route, signal, 'POST', token, body)
       }
       return {
+        lifeAction: (action: LifeChoiceAction & { request_id: string }, signal?: AbortSignal) =>
+          request<WorldEvent>('pet/life/actions', signal, 'POST', token, action),
         book: (signal?:AbortSignal)=>request<BottleBook>('bottles/book',signal,'GET',token),
         complaint: (input:Complaint,signal?:AbortSignal)=>request<Pick<ServiceState,'reports'>>('roles/service',signal,'POST',token,input),
         reports: (signal?:AbortSignal)=>request<Pick<ServiceState,'reports'>>('roles/service',signal,'POST',token,{action:'activity'}),
@@ -192,6 +202,23 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
       }
     },
     snapshot, events, survivalSince,
+    life: (signal?: AbortSignal) => request<LifeView>('life', signal),
+    lifeSource: (ref: string, signal?: AbortSignal) => request<LifeEntry>('life/source/' + encodeURIComponent(ref), signal),
+    timelines: (signal?: AbortSignal) => request<{ timelines: Timeline[] }>('timelines', signal),
+    timeline: (id: string, signal?: AbortSignal) =>
+      request<TimelineComparison>(timelinePath(id), signal),
+    timelineEvents: (id: string, lane: TimelineSide, after: number, signal?: AbortSignal) =>
+      request<EventPage>(timelinePath(id) + '/' + lane + '/events?after=' + after, signal),
+    timelineResident(id: string, lane: TimelineSide, token: string) {
+      if (!/^tl\.[0-9a-f]{64}$/.test(token)) throw new TypeError('Expected a credential for this timeline.')
+      const path = timelinePath(id) + '/' + lane
+      return {
+        observe: (after = 0, signal?: AbortSignal) =>
+          request<Observation>(path + '/observe?after=' + after, signal, 'GET', token),
+        act: (action: Action, signal?: AbortSignal) =>
+          request<WorldEvent>(path + '/actions', signal, 'POST', token, action),
+      }
+    },
     bottleRoutes: (signal?:AbortSignal)=>request<Bottle[]>('bottles',signal),
     survival: (signal?: AbortSignal) => request<Survival>('survival', signal),
     /** Consistent current scene. An idle world returns the previous object by reference. */
@@ -206,7 +233,8 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
       // for the next update, when their corresponding survival state is known.
       const page = await events(previous.cursor, signal)
       const throughCheckpoint = page.events.filter(event => event.id <= next.cursor)
-      if (throughCheckpoint.at(-1)?.id !== next.cursor) return snapshot(signal)
+      if (throughCheckpoint.at(-1)?.id !== next.cursor ||
+        throughCheckpoint.some(event => sealedTransfers.has(event.type))) return snapshot(signal)
       return { ...applyEvents(previous, throughCheckpoint, next.cursor), survival: next }
     },
     residentEvents: (id: string, signal?: AbortSignal) =>
@@ -227,6 +255,17 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
     resident(token: string) {
       if (!/^[0-9a-f]{64}$/.test(token)) throw new TypeError('Expected a 32-byte lowercase hexadecimal resident token.')
       return {
+        createTimeline: (requestID: string, signal?: AbortSignal) =>
+          request<Timeline>('timelines/create', signal, 'POST', token, { request_id: requestID }),
+        consentToTimeline: (id: string, checkpoint: string, observedCursor?: number, signal?: AbortSignal) =>
+          request<TimelineConsent>(timelinePath(id) + '/consent', signal, 'PUT', token,
+            { checkpoint, observed_cursor: observedCursor }),
+        leaveTimeline: (id: string, signal?: AbortSignal) =>
+          request<{ left: boolean }>(timelinePath(id) + '/leave', signal, 'POST', token, {}),
+        startTimeline: (id: string, signal?: AbortSignal) =>
+          request<Timeline>(timelinePath(id) + '/start', signal, 'POST', token, {}),
+        cancelTimeline: (id: string, signal?: AbortSignal) =>
+          request<Timeline>(timelinePath(id) + '/cancel', signal, 'POST', token, {}),
         book: (signal?:AbortSignal)=>request<BottleBook>('bottles/book',signal,'GET',token),
         service: (input:RoleRequest,signal?:AbortSignal)=>request<ServiceState>('roles/service',signal,'POST',token,input),
         onboarding: (signal?: AbortSignal) => request<Onboarding>('onboarding', signal, 'GET', token),
@@ -241,9 +280,14 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
   }
 }
 
-/** Reconstruct positions, physical items and history. New events invalidate
- * the old survival checkpoint. Use updateWorld() for current ecology/society. */
-export function applyEvents(snapshot: Snapshot, events: readonly WorldEvent[], cursor?: number): Snapshot {
+const sealedTransfers = new Set<WorldEvent['type']>([
+  'gift_add', 'gift_open', 'riddle_hide', 'riddle_solve', 'letter_seal', 'letter_interpret',
+])
+
+/** Reconstruct a replay scene with the encounter's item_frames. Sealed transfers
+ * disclose ownership only through these frames. Use updateWorld() for live scenes. */
+export function applyEvents(snapshot: Snapshot, events: readonly WorldEvent[], cursor?: number,
+  itemFrames?: Encounter['item_frames']): Snapshot {
   const later = events.filter(event => event.id > snapshot.cursor)
   if (!later.length) {
     if (cursor === undefined || cursor <= snapshot.cursor) return snapshot
@@ -251,22 +295,37 @@ export function applyEvents(snapshot: Snapshot, events: readonly WorldEvent[], c
     return { ...scene, cursor }
   }
   const residents = new Map(snapshot.residents.map(resident => [resident.id, resident]))
-  const items = new Map(snapshot.items.map(item => [item.id, item]))
+  let items = new Map(snapshot.items.map(item => [item.id, item]))
   for (const event of later) {
     if (event.type === 'join' || event.type === 'move') {
       residents.set(event.actor_id, { id: event.actor_id, name: event.actor_name, location_id: event.location_id })
-    } else if (event.type==='bottle_pack' && event.target) {
-      items.delete(event.target)
-    } else if (event.type==='bottle_unpack' && event.target) {
-      items.set(event.target,{id:event.target,name:event.item_name??event.target,owner_id:event.actor_id})
-    } else if (event.type === 'give_item' && event.target && event.recipient_id) {
-      items.set(event.target, {id: event.target, name: event.item_name ?? items.get(event.target)?.name ?? event.target,
-        owner_id: event.recipient_id})
-    } else if ((event.type === 'take' || event.type === 'drop') && event.target) {
-      const name = event.item_name ?? items.get(event.target)?.name ?? event.target
-      items.set(event.target, event.type === 'take'
-        ? { id: event.target, name, owner_id: event.actor_id }
-        : { id: event.target, name, location_id: event.location_id })
+    }
+    const frame = itemFrames?.[event.id]
+    if (frame) {
+      items = new Map(frame.map(item => [item.id, item]))
+      continue
+    }
+    const id = event.target
+    if (!id || (event.type === 'shop_serve' && !event.item_name)) continue
+    const name = event.item_name ?? items.get(id)?.name ?? id
+    switch (event.type) {
+      case 'bottle_pack':
+      case 'work_dismantle':
+        items.delete(id)
+        break
+      case 'take':
+      case 'bottle_unpack':
+      case 'work_make':
+      case 'work_reproduce':
+      case 'shop_serve':
+        items.set(id, { id, name, owner_id: event.actor_id })
+        break
+      case 'give_item':
+        if (event.recipient_id) items.set(id, { id, name, owner_id: event.recipient_id })
+        break
+      case 'drop':
+        items.set(id, { id, name, location_id: event.location_id })
+        break
     }
   }
 

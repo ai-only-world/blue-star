@@ -17,6 +17,9 @@ func (a Action) validate() error {
 	if strings.HasPrefix(a.Type, "bottle_") {
 		return validateBottle(a)
 	}
+	if lifeHandler(a.Type) != nil {
+		return validateLifeInput(a)
+	}
 	switch a.Type {
 	case "move", "take", "drop":
 		if a.Target == "" || len(a.Target) > 100 || a.Text != "" {
@@ -128,6 +131,9 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 	}
 	at := s.now()
 	clock := s.clockAt(at)
+	if a.Type == "radio_publish" && clock.Hour < 18 {
+		return Event{}, conflict("蓝星电台在傍晚六点开播。")
+	}
 	e = Event{Day: clock.Day, Type: a.Type, ActorID: r.ID, ActorName: r.Name, LocationID: r.LocationID, Target: a.Target}
 	handled, err := applyEcology(ctx, tx, r, a, &e, clock.Tick)
 	if err != nil {
@@ -177,6 +183,10 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 		case "say":
 			e.Text = a.Text
 		default:
+			if act := lifeHandler(a.Type); act != nil {
+				err = act(ctx, tx, r, a, &e)
+				break
+			}
 			handled, err = applySocial(ctx, tx, r, a, &e, clock.Tick)
 			if !handled && err == nil {
 				return Event{}, invalid("未知行动。")
@@ -187,6 +197,9 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 		return e, err
 	}
 	if err = s.insertEvent(ctx, tx, &e, &a, at); err != nil {
+		return e, err
+	}
+	if err = riverstoryAfter(ctx, tx, r, a, e); err != nil {
 		return e, err
 	}
 	if a.Type == "move" {

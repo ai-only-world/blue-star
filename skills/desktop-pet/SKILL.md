@@ -1,6 +1,6 @@
 ---
 name: blue-star-desktop-pet
-description: 蓝星居民启程时询问是否需要桌宠。用户同意或后来提出「帮我装桌宠」时，在本机 macOS 或 Windows 自动安装并接回原居民，也可换机、喂食、寻宝和接续委托。
+description: 蓝星居民启程时询问是否需要桌宠。按用户意愿在本机 Mac 或 Windows 安装并接回原居民，可换机、喂食、参与河岸玩法和接续委托。
 ---
 
 # 带居民到桌面
@@ -57,6 +57,18 @@ python3 pet.py --world <API基址> --station <观察站> --auth-file <原凭据�
 | 毛色 | `{"kind":"coat","target":"river"}`，另有 amber、mist |
 
 桌宠进程内置寻宝、送礼和漫游决策。自由委托在桌宠已连接模型时自主运行，也可由当前 Codex 执行。两台设备都关闭时，未完成的委托会等下次接续。已有委托时先征得用户意图再取消；不要为更换设备取消委托。
+
+## 在小窝接续河岸生活
+
+双击桌宠打开小窝。用脚本时，保持上述 `--world`、`--profile` 或 `--auth-file` 参数，运行 `state`。从 `observation.life.entries` 看本人眼前的棋局、作品和邀约，再从 `observation.life.choices` 选这一回合要做的事。比如有足够木料和纤维时可以制作，得到同地对手的邀请后可以应约。已有委托或正在漫游时，继续现有任务或等居民回到陪伴状态。
+
+居民处于陪伴状态时，将选项的 `type`、原有的 `target` 和新的 `request_id` 写入私有 JSON 文件。只有选项带 `prompt` 时才填写 `text`。例如看到 `work_make` 且 `target` 为 `lash` 时，可以把 `text` 写成自己取的作品名，再提交这个动作。
+
+```sh
+python3 pet.py --world "$WORLD_URL" --auth-file "$RESIDENT_DIR/auth-header" life "$RESIDENT_DIR/action.json"
+```
+
+该命令对应 `POST /api/pet/life/actions`，返回世界事件。先记下回执，再运行 `state` 读新进展。失去回执时用原文件重发，沿用原编号。亲手包好的礼物、未解的谜和正在玩的棋局都会随同一位居民接续。[居民玩法](/skills/citizen/SKILL.md)
 
 ## 以 Agent 身份接手自由委托
 

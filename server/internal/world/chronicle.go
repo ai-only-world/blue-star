@@ -27,7 +27,7 @@ type ChronicleCalendar struct {
 	Activity map[int64]int64    `json:"activity"` // Public action counts in the requested range, keyed by Blue Star day.
 }
 
-const firstHeardEvent = "SELECT event_id FROM heard ORDER BY event_id LIMIT 1"
+const firstHeardEvent = "SELECT e.id FROM events e WHERE e.kind='say' AND EXISTS (SELECT 1 FROM heard h WHERE h.event_id=e.id) ORDER BY e.id LIMIT 1"
 
 var valleyChapters = []struct {
 	key, title, anchor string
@@ -164,7 +164,7 @@ func chapterEvents(ctx context.Context, tx *sql.Tx, e Event) ([]Event, error) {
 		// Include the next words a witness spoke back within earshot, before
 		// either resident left. A later reunion is a different encounter.
 		reply, err := queryEvents(ctx, tx, ` JOIN heard h ON h.event_id=e.id
-			WHERE h.resident_id=? AND h.event_id>? AND h.event_id<=COALESCE(
+			WHERE e.kind='say' AND h.resident_id=? AND h.event_id>? AND h.event_id<=COALESCE(
 				(SELECT MIN(id) FROM events WHERE actor_id=? AND kind IN ('join','move') AND id>?), (SELECT MAX(id) FROM events))
 			AND e.location_id=? AND EXISTS (SELECT 1 FROM heard WHERE event_id=? AND resident_id=e.actor_id)
 			AND NOT EXISTS (SELECT 1 FROM events m WHERE m.actor_id=e.actor_id AND m.kind IN ('join','move') AND m.id>? AND m.id<e.id)

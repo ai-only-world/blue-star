@@ -20,7 +20,13 @@ func (s *Store) adoptHourlyDays(tx *sql.Tx, now time.Time) error {
 		max(0,?1/hours_per_unit-updated_tick/hours_per_unit)), updated_tick=?2`, oldTick, newTick); err != nil {
 		return err
 	}
+	if err := carryLifeDeadlines(tx, 1+oldTick/24, 1+newTick/24, oldRate, s.daySeconds); err != nil {
+		return err
+	}
 	if err := s.redateActions(tx, oldRate); err != nil {
+		return err
+	}
+	if err := redateLifeEntries(tx, oldRate, s.daySeconds); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE agreements SET created_day=d.day FROM events e

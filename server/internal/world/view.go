@@ -245,6 +245,15 @@ func (s *Store) observeResident(ctx context.Context, tx *sql.Tx, r Resident, aft
 			return o, err
 		}
 	}
-	o.Survival, err = s.survivalView(ctx, tx, &o.Self, s.clockAt(s.now()), revision)
-	return o, err
+	clock := s.clockAt(s.now())
+	o.Life, err = readLife(ctx, tx, &o.Self, clock)
+	if err != nil {
+		return o, err
+	}
+	o.Survival, err = s.survivalView(ctx, tx, &o.Self, clock, revision)
+	if err != nil {
+		return o, err
+	}
+	s.addRiverbankChoices(&o)
+	return o, nil
 }

@@ -8,6 +8,7 @@ import type {
   PetState,
   ServiceState,
 } from '@blue-star/world-sdk'
+import { placeName as place } from './petLabels'
 const props = defineProps<{
   state: PetState
   book: BottleBook
@@ -24,13 +25,6 @@ const draft = ref(''),
 const mode = ref<'write' | 'revise' | 'report' | 'appeal'>('write'),
   noteID = ref('')
 const reports = ref<ServiceState['reports']>([])
-const places: Record<string, string> = {
-  spring: '林间河源',
-  shoal: '卵石浅滩',
-  bend: '柳湾',
-  reeds: '芦苇岸',
-  mouth: '下游湿地',
-}
 const states: Record<string, string> = {
   queued: '等待审核',
   review: '待复核',
@@ -40,7 +34,6 @@ const states: Record<string, string> = {
 }
 const current = computed(() => props.book.mine.find((b) => b.id === selected.value))
 const self = computed(() => props.state.observation.self.id)
-const place = (id: string) => places[id] ?? id
 async function pick(b: Bottle) {
   if (await send({ kind: 'bottle_pick', target: b.id }, '已捡起。')) choose(b)
 }
