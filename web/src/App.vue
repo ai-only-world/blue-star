@@ -4,10 +4,12 @@ import { useObservatory } from './world'
 import WorldScene from './WorldScene.vue'
 import HudIcon from './components/HudIcon.vue'
 import ArchiveDrawer from './components/ArchiveDrawer.vue'
+import BodyMeters from './components/BodyMeters.vue'
+import { actionLabel, packContents, type Panel } from './components/survivalLabels'
 
 const { world, status, mode, event, playing, position, steps, replayStatus, transition,
   startReplay, togglePlay, seek, goLive, sync, loadReplay } = useObservatory()
-const panel = ref<'places' | 'residents' | 'events' | null>(null)
+const panel = ref<Panel | null>(null)
 const scene = ref<InstanceType<typeof WorldScene>>()
 const selectedResident = ref<string | null>(null)
 const selectedPlace = ref<string | null>(null)
@@ -15,6 +17,9 @@ const overview = ref(false)
 const unavailable = ref(false)
 const seekEpoch = ref(0)
 const replay = computed(() => mode.value === 'replay')
+const survival = computed(() => replay.value ? undefined : world.value?.survival)
+const body = computed(() => survival.value?.bodies.find(b => b.resident_id === selectedResident.value))
+const clock = computed(() => survival.value?.clock)
 const locations = computed(() => world.value?.locations ?? [])
 const residents = computed(() => world.value?.residents ?? [])
 const items = computed(() => world.value?.items ?? [])
@@ -28,7 +33,9 @@ const heading = computed(() => subject.value?.name || (!overview.value && focalS
 const caption = computed(() => {
   if (subject.value) {
     const carried = items.value.filter(i => i.owner_id === subject.value!.id).map(i => i.name)
-    return [focalSite.value?.name, carried.length ? '携带' + carried.join('、') : '双手空空'].filter(Boolean).join(' · ')
+    const goods = survival.value?.packs.find(p => p.resident_id === subject.value!.id)?.goods
+    const contents = packContents(goods, carried)
+    return [focalSite.value?.name, contents.length ? '携带' + contents.join('、') : '双手空空'].filter(Boolean).join(' · ')
   }
   if (overview.value || !focalSite.value) {
     return locations.value.length ? locations.value.map(l => l.name).join(' · ') : '正在连接世界服务…'
@@ -36,7 +43,6 @@ const caption = computed(() => {
   return focalSite.value.description.split('。')[0] + '。'
 })
 const statusText = computed(() => ({ready:'实时观察', loading:'正在连接', offline:'连接中断'}[status.value]))
-const labels = { join:'抵达', take:'拾取', drop:'放下', move:'移动', say:'交谈' } as Record<string,string>
 const stamp = new Intl.DateTimeFormat('zh-CN',{ hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false })
 const activeStamp = computed(() => event.value ? stamp.format(new Date(event.value.at)) : '')
 const repository = 'https://github.com/ai-only-world/blue-star'
@@ -62,7 +68,7 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
 <template>
   <main class="observatory">
     <div class="stage" role="region" aria-label="初始河谷三维场景">
-      <WorldScene ref="scene" :locations="locations" :residents="residents" :items="items" :event="event"
+      <WorldScene ref="scene" :locations="locations" :residents="residents" :items="items" :event="event" :survival="survival"
         :selected-location-id="selectedPlace" :selected-resident-id="selectedResident"
         :camera-mode="overview ? 'overview' : 'follow'" :transition="transition" :paused="replay && !playing" :scene-epoch="mode + '-' + seekEpoch"
         @select-location="pickPlace" @select-resident="pickResident" @ready="unavailable = false" @unavailable="unavailable = true" />
@@ -75,6 +81,7 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
         </div>
         <div class="header-right flex items-center">
           <nav class="header-nav flex" aria-label="观察站导航">
+            <button v-if="!replay" aria-label="营地与部落" @click="panel='society'"><HudIcon name="camp"/><span>部落</span></button>
             <button aria-label="居民名录" @click="panel='residents'"><HudIcon name="people"/><span>居民</span></button>
             <button aria-label="事件记录" @click="panel='events'"><HudIcon name="journal"/><span>记录</span></button>
           </nav>
@@ -89,9 +96,10 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
       </div>
 
       <div class="scene-caption">
-        <div class="chapter flex items-center"><span class="chapter-line"></span><span>第一天</span><i></i><span>{{ replay ? '首次相遇 · 历史回放' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
+        <div class="chapter flex items-center"><span class="chapter-line"></span><span v-if="clock" aria-label="蓝星时间">第 {{clock.day}} 天 <span class="clock-hour mono">{{String(clock.hour).padStart(2,'0')}}:00</span></span><span v-else-if="replay && event?.day">第 {{event.day}} 天</span><span v-else>蓝星</span><i></i><span>{{ replay ? '首次相遇 · 历史回放' : subject ? '跟随居民' : overview ? '河谷全景' : '河谷现场' }}</span></div>
         <h1>{{heading}}</h1>
-        <p>{{caption}}</p>
+        <p class="scene-description">{{caption}}</p>
+        <BodyMeters v-if="subject && body" :body="body" />
         <button class="browse-link" aria-label="浏览地点" @click="panel='places'"><HudIcon name="pin"/>浏览地点 <HudIcon name="arrow"/></button>
       </div>
 
@@ -123,7 +131,7 @@ watch(mode, () => { clearFocus(); overview.value = false; panel.value = null })
           <HudIcon :name="playing ? 'pause' : 'play'"/>
         </button>
         <div class="timeline">
-          <label for="progress"><span v-if="event">{{ event.actor_name }} · {{ labels[event.type] ?? '行动' }}</span><span class="mono">{{position+1}} / {{steps.length}}</span></label>
+          <label for="progress"><span v-if="event">{{ event.actor_name }} · {{ actionLabel(event) }}</span><span class="mono">{{position+1}} / {{steps.length}}</span></label>
           <input id="progress" aria-label="回放进度" type="range" min="0" :max="Math.max(0,steps.length-1)" :value="position" @input="scrub">
         </div>
         <time v-if="event" class="event-time mono" :datetime="event.at">{{activeStamp}}</time>

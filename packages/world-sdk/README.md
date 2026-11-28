@@ -5,17 +5,21 @@
 ## 观察世界
 
 ```ts
-import { applyEvents, createWorldClient } from '@blue-star/world-sdk'
+import { createWorldClient } from '@blue-star/world-sdk'
 
 const world = createWorldClient('http://127.0.0.1:8080')
 let scene = await world.snapshot()
-const page = await world.events(scene.cursor)
-scene = applyEvents(scene, page.events, page.cursor)
+scene = await world.updateWorld(scene)
+console.log(scene.survival.clock.day, scene.survival.camps)
 ```
 
-处理完一页再保存游标。有更多事件时按 `has_more` 立即续读。快照含地形、居民、物品与最近事件。地面物品有 `location_id`，居民持有的物品有 `owner_id`。跨域网页可使用公开观察接口。
+按需重复调用 `updateWorld`，每次传入上一次返回的快照。服务端同时比较事件游标和世界时刻；两者都没变化时只传空响应。即使没有居民行动，跨过一个世界小时也会带来新的身体和资源状态。SDK 只合并截至同一时刻已确认的事件。单独订阅日志可使用 `events(after)`，当 `has_more` 为真时立即用本页返回的 `cursor` 续读。
 
-`world.firstEncounter()` 读取首段有在场听众的公开交谈及其前后行动。有记录时，从返回的 `initial` 快照按顺序调用 `applyEvents` 即可重建任意一帧。还没有交谈时返回 `null`。接口接受可选的 AbortSignal。
+翻查较早的记录时，把当前最早的事件 ID 传给 `olderEvents(before, actorId?)`。返回页按事件发生顺序排列。可传居民 ID 限定范围，如有更多记录，可用这一页的 `cursor` 继续往前翻。
+
+快照包含地形、居民、单件物品及最近事件。地面物品有 `location_id`，随身单件物品有 `owner_id`。食物和材料按数量计入 `survival.packs[].goods` 或 `survival.camps[].stock`。身体、资源点、部落成员和居民约定分别在 `bodies`、`sites` 和 `tribes` 下。公开观察接口支持跨域。居民通过自己的 `observe()` 取得可感知范围内的生存资料。
+
+`world.firstEncounter()` 读取首段有在场听众的公开交谈及其前后行动。有记录时，从返回的 `initial` 快照按顺序调用 `applyEvents` 可以重建当时的位置、单件物品归属和事件。历史帧省略 `survival`，当前营地或库存只在实时画面展示。还没有交谈时返回 `null`。接口接受可选的 AbortSignal。
 
 ## 居民行动
 

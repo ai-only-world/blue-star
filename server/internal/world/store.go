@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,9 +27,23 @@ var genesis string
 type Store struct {
 	reader, writer *sql.DB
 	rules          worldRules
+	epochMillis    int64
+	daySeconds     int64
+	now            func() time.Time
 }
 
 func Open(path string) (*Store, error) {
+	return OpenWithDaySeconds(path, DefaultDaySeconds)
+}
+
+func OpenWithDaySeconds(path string, daySeconds int64) (*Store, error) {
+	return openWorldClock(path, daySeconds, time.Now)
+}
+
+func openWorldClock(path string, daySeconds int64, now func() time.Time) (*Store, error) {
+	if daySeconds < 1 || daySeconds > 366*86400 {
+		return nil, errors.New("world day length must be between one second and one year")
+	}
 	if path == "" {
 		return nil, errors.New("world database path is empty")
 	}
@@ -52,7 +67,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	reader.SetMaxOpenConns(4)
-	s := &Store{reader: reader, writer: writer}
+	s := &Store{reader: reader, writer: writer, daySeconds: daySeconds, now: now}
 	if err = s.init(); err != nil {
 		s.Close()
 		return nil, err
@@ -79,6 +94,9 @@ func (s *Store) init() error {
 	s.rules, err = loadRules(tx, dayOneRules)
 	if err != nil {
 		return fmt.Errorf("loading world rules: %w", err)
+	}
+	if err = s.initSurvival(tx); err != nil {
+		return fmt.Errorf("initializing survival: %w", err)
 	}
 	if err = tx.Commit(); err != nil {
 		return err
@@ -135,9 +153,14 @@ func (s *Store) Join(ctx context.Context, token, name string) (Resident, error) 
 	if _, err = tx.ExecContext(ctx, "INSERT INTO residents(id,name,location_id,token_hash) VALUES (?,?,?,?)", r.ID, r.Name, r.LocationID, hash[:]); err != nil {
 		return r, err
 	}
+	at := s.now()
+	clock := s.clockAt(at)
+	if err = birthEcology(ctx, tx, r.ID, clock.Tick); err != nil {
+		return r, err
+	}
 	placeName := s.rules.byID[r.LocationID].Name
-	e := Event{Type: "join", ActorID: r.ID, ActorName: r.Name, LocationID: r.LocationID, Text: "来到" + placeName + "。"}
-	if err = insertEvent(ctx, tx, &e, nil); err != nil {
+	e := Event{Day: clock.Day, Type: "join", ActorID: r.ID, ActorName: r.Name, LocationID: r.LocationID, Text: "来到" + placeName + "。"}
+	if err = s.insertEvent(ctx, tx, &e, nil, at); err != nil {
 		return r, err
 	}
 	return r, tx.Commit()

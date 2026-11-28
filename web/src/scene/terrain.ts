@@ -45,6 +45,9 @@ function riverWidth(z: number) {
 function waterLevel(z: number) {
   return -0.013 * z
 }
+export function shallowWaterPoint(z: number) {
+  return new T.Vector3(riverX(z) + riverWidth(z) - 0.55, waterLevel(z), z)
+}
 function trailX(z: number) {
   return riverX(z) + riverWidth(z) + 4.9 + 0.74 * Math.sin(z / 4.8)
 }
@@ -294,6 +297,7 @@ function waterMesh() {
       T.UniformsLib.fog,
       {
         time: { value: 0 },
+        daylight: { value: 1 },
         deep: { value: new T.Color('#24575e') },
         pool: { value: new T.Color('#579b87') },
         light: { value: new T.Color('#a9d3ba') },
@@ -317,6 +321,7 @@ function waterMesh() {
       uniform vec3 light;
       uniform vec3 edge;
       uniform float time;
+      uniform float daylight;
       varying vec2 track;
       varying vec2 stream;
       #include <fog_pars_fragment>
@@ -345,6 +350,7 @@ function waterMesh() {
         float shimmer=(1.-smoothstep(0.,threshold,ripple))*smoothstep(.58,.78,noise2(vec2(track.x*.8,z*1.1-time*.12)));
         ink=mix(ink,edge,shimmer*.19);
         float alpha=mix(.34,.98,smoothstep(.035,.23,dist));
+        ink=mix(ink*vec3(.16,.28,.46),ink,daylight);
         gl_FragColor=vec4(ink,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -471,15 +477,20 @@ export function createTerrain() {
   const root = new T.Group()
   root.name = '蓝星河谷'
   const water = waterMesh()
+  const ridges = distantRange()
   root.add(
     groundMesh(),
     water.mesh,
-    distantRange(),
+    ridges,
     bankStones(),
     createGrove(groundHeight, riverX, riverWidth, trailX),
   )
   return {
     root,
+    setDaylight(daylight: number) {
+      water.material.uniforms.daylight.value = daylight
+      ridges.material.color.setRGB(.13+.87*daylight, .19+.81*daylight, .28+.72*daylight)
+    },
     update(elapsed: number) {
       water.material.uniforms.time.value = elapsed
     },

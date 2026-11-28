@@ -23,6 +23,7 @@ func TestFirstEncounterRebuildsSceneAtClipStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkpoint.Events = []Event{}
+	checkpoint.Survival = nil // This clip reconstructs positions and items, not historical survival.
 	for i := 0; i < 10; i++ {
 		act(t, s, alder, Action{RequestID: fmt.Sprintf("alone-%d", i), Type: "say", Text: "只有流水声。"})
 	}
@@ -83,6 +84,7 @@ func TestFirstEncounterAtGenesis(t *testing.T) {
 	if err != nil || clip == nil {
 		t.Fatalf("missing genesis clip: %v", err)
 	}
+	initial.Survival = nil
 	if !reflect.DeepEqual(clip.Initial, initial) {
 		t.Fatalf("wrong genesis state: got %+v want %+v", clip.Initial, initial)
 	}

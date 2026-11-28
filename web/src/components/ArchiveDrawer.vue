@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { client, type Snapshot, type WorldEvent } from '../world'
 import HudIcon from './HudIcon.vue'
-
-type Panel = 'places' | 'residents' | 'events'
+import BodyMeters from './BodyMeters.vue'
+import SocietyLedger from './SocietyLedger.vue'
+import { panelNames, type Panel, actionLabel, actionGroup, goodLabels, packContents } from './survivalLabels'
 const props = defineProps<{
   panel: Panel | null; world: Snapshot | null; replay: boolean;
   activePlace: string | null; activeResident: string | null
@@ -13,55 +14,107 @@ const emit = defineEmits<{
 }>()
 const dialog = ref<HTMLDialogElement>()
 const actor = ref('')
-const retry = ref(0)
-const archive = ref<WorldEvent[]>([])
+const journal = shallowReactive(new Map<number, WorldEvent>())
+let before = 0
+let request: AbortController | undefined
+const hasMore = ref(false)
 const loading = ref(false)
 const failed = ref(false)
-const labels = { places: '河谷地点', residents: '居民名录', events: '事件记录' }
+const labels = computed(() => props.replay ? { places: panelNames.places, residents: panelNames.residents, events: panelNames.events } : panelNames)
+const group = ref('')
+const groupNames = { travel:'行走与交流', survival:'采集与生存', camp:'营建与物资', tribe:'部落与约定' }
+const survival = computed(() => props.replay ? undefined : props.world?.survival)
+const bodyById = computed(() => new Map(survival.value?.bodies.map(b => [b.resident_id, b])))
 const format = new Intl.DateTimeFormat('zh-CN', {month:'2-digit', day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
-const byType: Record<string,string> = { join:'抵达', say:'交谈', take:'拾取', drop:'放下', move:'移动' }
 const locations = computed(() => props.world?.locations ?? [])
 const residents = computed(() => props.world?.residents ?? [])
+const siteRows = computed(() => locations.value.map(place => ({
+  place,
+  ecology: survival.value?.sites.find(site => site.location_id === place.id),
+  camp: survival.value?.camps.find(c => c.location_id === place.id),
+})))
 const placeName = (id: string) => locations.value.find(p => p.id === id)?.name ?? id
 const locationCount = (id: string) => residents.value.filter(r => r.location_id === id).length
-const inventory = (id: string) => (props.world?.items ?? []).filter(i => i.owner_id === id).map(i => i.name)
+const inventory = (id: string) => packContents(
+  survival.value?.packs.find(p => p.resident_id === id)?.goods,
+  (props.world?.items ?? []).filter(i => i.owner_id === id).map(i => i.name),
+)
+const tribeName = (id: string) => survival.value?.tribes.find(t => t.members.includes(id))?.name
 const entries = computed(() => {
-  const source = props.world?.events ?? []
-  if (!actor.value) return [...source].reverse()
-  const rows = new Map<number, WorldEvent>()
-  for (const event of [...archive.value, ...source]) {
-    if (event.actor_id === actor.value) rows.set(event.id, event)
-  }
-  return [...rows.values()].sort((a,b) => b.id-a.id).slice(0,50)
+  const rows = props.replay ? (props.world?.events ?? []) : [...journal.values()]
+  return rows.filter(e => (!actor.value || e.actor_id === actor.value) &&
+    (!group.value || actionGroup(e) === group.value)).sort((a, b) => b.id - a.id)
 })
 
+function remember(events: WorldEvent[]) {
+  for (const e of events) {
+    if (!actor.value || e.actor_id === actor.value) journal.set(e.id, e)
+  }
+}
+
+function cancelRequest() {
+  request?.abort()
+  request = undefined
+  loading.value = false
+  failed.value = false
+}
+
+async function loadOlder() {
+  if (request || !hasMore.value || props.panel !== 'events' || props.replay) return
+  const controller = new AbortController()
+  request = controller
+  loading.value = true
+  failed.value = false
+  const timeout = window.setTimeout(() => controller.abort(), 10000)
+  try {
+    const page = await client.olderEvents(before, actor.value || undefined, controller.signal)
+    if (request !== controller) return
+    remember(page.events)
+    before = page.cursor
+    hasMore.value = page.has_more
+  } catch {
+    if (request === controller) failed.value = true
+  } finally {
+    window.clearTimeout(timeout)
+    if (request === controller) {
+      request = undefined
+      loading.value = false
+    }
+  }
+}
+
 watch(() => props.panel, async (panel, previous) => {
-  if (panel === 'events' && previous !== 'events') actor.value = props.activeResident ?? ''
+  if (panel === 'events' && previous !== 'events') { actor.value = props.activeResident ?? ''; group.value = '' }
   if (!panel) { dialog.value?.close(); return }
   await nextTick()
   if (!dialog.value?.open) dialog.value?.showModal()
 })
-watch([actor, () => props.panel, () => props.replay, retry], async ([id, panel, replay], _, onCleanup) => {
-  archive.value = []
-  loading.value = false
-  failed.value = false
-  if (panel !== 'events' || !id || replay) return
-  const controller = new AbortController()
-  let current = true
-  const timeout = window.setTimeout(() => controller.abort(), 10000)
-  onCleanup(() => { current = false; window.clearTimeout(timeout); controller.abort() })
-  loading.value = true
-  try {
-    const page = await client.residentEvents(id, controller.signal)
-    if (current) archive.value = page.events
-  } catch {
-    if (current) failed.value = true
-  } finally {
-    window.clearTimeout(timeout)
-    if (current) loading.value = false
-  }
-})
-onBeforeUnmount(() => dialog.value?.close())
+watch([actor, () => props.panel, () => props.replay, () => props.world],
+  ([id, panel, replay, world], [oldId, oldPanel, oldReplay, oldWorld]) => {
+    const reset = id !== oldId || panel !== oldPanel || replay !== oldReplay || !oldWorld ||
+      (world && (world.cursor < oldWorld.cursor || (world.survival?.clock.tick ?? 0) < (oldWorld.survival?.clock.tick ?? 0)))
+    if (reset) {
+      cancelRequest()
+      journal.clear()
+      before = 0
+      hasMore.value = false
+    }
+    if (panel !== 'events' || replay || !world) return
+    remember(world.events)
+    const first = world.events[0]?.id ?? 0
+    if (reset) {
+      before = id ? world.cursor + 1 : first
+      hasMore.value = before > 1
+      if (id) void loadOlder()
+    } else if (first > oldWorld.cursor + 1) {
+      // A busy world can replace its entire live window between two polls.
+      // Keep the visible records and page back from the new window to fill the gap.
+      cancelRequest()
+      before = first
+      hasMore.value = true
+    }
+  })
+onBeforeUnmount(() => { cancelRequest(); dialog.value?.close() })
 function backdrop(e: MouseEvent) {
   if (e.target !== dialog.value || !dialog.value) return
   const r = dialog.value.getBoundingClientRect()
@@ -70,43 +123,64 @@ function backdrop(e: MouseEvent) {
 </script>
 
 <template>
-  <dialog ref="dialog" class="archive" :aria-label="labels[panel ?? 'places']" @cancel.prevent="emit('close')" @click="backdrop">
+  <dialog ref="dialog" class="archive" :aria-label="panelNames[panel ?? 'places']" @cancel.prevent="emit('close')" @click="backdrop">
     <div class="archive-head flex items-center justify-between">
       <span class="archive-kicker"><i class="mode-dot" :class="{amber:replay}"/>{{ replay ? '历史回放' : '世界现场' }}</span>
       <button class="circle-action" aria-label="关闭面板" autofocus @click="emit('close')"><HudIcon name="close" /></button>
     </div>
-    <h2>{{ labels[panel ?? 'places'] }}</h2>
+    <h2>{{ panelNames[panel ?? 'places'] }}</h2>
     <div class="drawer-tabs flex" aria-label="观察面板">
       <button v-for="(label, id) in labels" :key="id" :aria-pressed="panel === id" @click="emit('panel', id)">{{ label }}</button>
     </div>
     <section class="archive-scroll">
       <p v-if="!world" class="drawer-empty">正在等候世界数据。</p>
       <template v-else-if="panel === 'places'">
-        <button v-for="place in locations" :key="place.id" class="drawer-row place-row" :aria-label="'观察' + place.name" @click="emit('place',place.id)">
+        <article v-for="{place, ecology, camp} in siteRows" :key="place.id" class="site-folio">
+        <button class="drawer-row place-row" :aria-label="'观察' + place.name" @click="emit('place',place.id)">
           <span class="row-mark" :class="{'is-active':activePlace === place.id}"><HudIcon name="pin"/></span>
           <span class="row-label"><strong>{{place.name}}</strong><small>{{ place.description }}</small></span>
           <small class="row-count" :title="locationCount(place.id)+' 位居民'"><HudIcon name="people"/>{{ locationCount(place.id) }}</small>
         </button>
+        <div v-if="ecology" class="site-resources" :aria-label="place.name+'自然资源'">
+          <span>{{ecology.water ? '可饮水' : '无饮水点'}}</span>
+          <span v-for="(amount, id) in ecology.resources" :key="id">{{goodLabels[id] ?? id}} {{amount}}</span>
+        </div>
+        <template v-if="camp">
+          <p v-if="camp.complete" class="site-camp"><HudIcon name="camp"/>已建成营地 · 公共储藏 {{packContents(camp.stock, []).join('、') || '空'}}</p>
+          <p v-else class="site-camp"><HudIcon name="camp"/>营建中 · {{camp.progress}} / {{camp.required}}</p>
+        </template>
+        </article>
+      </template>
+      <template v-else-if="panel === 'society'">
+        <SocietyLedger v-if="survival" :world="world" :survival="survival" @inspect-place="emit('place',$event)" @inspect-resident="emit('resident',$event)" />
+        <p v-else class="drawer-empty">等待营地和部落记录。</p>
       </template>
       <template v-else-if="panel === 'residents'">
         <p v-if="!residents.length" class="drawer-empty">第一位居民尚未抵达。</p>
-        <button v-for="r in residents" :key="r.id" class="drawer-row" :aria-label="'跟随' + r.name" @click="emit('resident',r.id)">
+        <article v-for="r in residents" :key="r.id" class="resident-folio">
+        <button class="drawer-row" :aria-label="'跟随' + r.name" @click="emit('resident',r.id)">
           <span class="row-mark" :class="{'is-active':activeResident === r.id}">{{r.name.slice(0,1)}}</span>
-          <span class="row-label"><strong>{{r.name}}</strong><small>{{placeName(r.location_id)}} · {{ inventory(r.id).join('、') || '双手空空' }}</small></span>
+          <span class="row-label"><strong>{{r.name}}</strong><small>{{placeName(r.location_id)}}<template v-if="tribeName(r.id)"> · {{ tribeName(r.id) }}</template></small></span>
           <HudIcon class="row-arrow" name="arrow"/>
         </button>
+        <BodyMeters v-if="bodyById.get(r.id)" :body="bodyById.get(r.id)!" />
+        <p class="folio-pack"><HudIcon name="item"/>{{inventory(r.id).join('、') || '双手空空'}}</p>
+        </article>
       </template>
       <template v-else-if="panel === 'events'">
         <label class="filter"><span>查看记录</span><select v-model="actor" aria-label="按居民筛选记录"><option value="">全部居民</option><option v-for="r in residents" :key="r.id" :value="r.id">{{r.name}}</option></select></label>
-        <p v-if="failed" class="drawer-empty">这位居民的历史暂时无法读取。<button class="inline-action" @click="retry++">重试</button></p>
-        <p v-if="loading && !entries.length" class="drawer-empty">正在查阅记录…</p>
-        <p v-else-if="!entries.length" class="drawer-empty">这里还没有行动记录。</p>
+        <label class="filter event-category"><span>行动种类</span><select v-model="group" aria-label="按行动种类筛选"><option value="">全部行动</option><option v-for="(label, id) in groupNames" :key="id" :value="id">{{label}}</option></select></label>
+        <p v-if="!entries.length && !loading && !failed" class="drawer-empty">{{hasMore ? '已查阅的记录中没有这类行动。' : '当前范围内还没有行动记录。'}}</p>
         <ol class="journal-list">
-          <li v-for="e in entries" :key="e.id"><div class="entry-meta"><time :datetime="e.at">{{format.format(new Date(e.at))}}</time><span>{{byType[e.type] ?? '行动'}}</span></div>
+          <li v-for="e in entries" :key="e.id"><div class="entry-meta"><time :datetime="e.at"><span v-if="e.day">第 {{e.day}} 天 · </span>{{format.format(new Date(e.at))}}</time><span>{{actionLabel(e)}}</span></div>
             <p><button class="author" @click="emit('resident',e.actor_id)">{{e.actor_name}}</button>{{e.type === 'say' ? '「'+e.text+'」' : e.text}}</p>
             <button class="entry-location" @click="emit('place', e.location_id)"><HudIcon name="pin"/>{{placeName(e.location_id)}}</button>
           </li>
         </ol>
+        <div v-if="!replay && hasMore" class="journal-pages">
+          <p v-if="failed" role="status">历史记录暂时无法读取。</p>
+          <button :disabled="loading" @click="loadOlder">{{loading ? '正在查阅…' : failed ? '重试' : '更早的记录'}}</button>
+        </div>
       </template>
     </section>
   </dialog>

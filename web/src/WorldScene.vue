@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
-import type { Location, Resident, WorldItem, WorldEvent } from '@blue-star/world-sdk'
+import type { Location, Resident, WorldItem, WorldEvent, Snapshot } from '@blue-star/world-sdk'
 import type { Anchor, SceneState, ValleyDirector } from './scene/director'
 
 const props = defineProps<{
   locations: Location[]
   residents: Resident[]
   items: WorldItem[]
+  survival?: Snapshot['survival']
   event: WorldEvent | null
   selectedResidentId?: string | null
   selectedLocationId?: string | null
@@ -16,6 +17,10 @@ const props = defineProps<{
   transition?: boolean
   paused?: boolean
 }>()
+const activityNames: Record<string,string> = {
+  gather:'采集', hunt:'狩猎', eat:'进食', drink:'饮水', rest:'休息', craft:'编织',
+  give:'交付', build:'搭建', deposit:'存入', withdraw:'取出',
+}
 const emit = defineEmits<{
   'select-resident': [id: string]
   'select-location': [id: string]
@@ -83,6 +88,7 @@ watch(
     props.locations,
     props.residents,
     props.items,
+    props.survival,
     props.event,
     props.selectedResidentId,
     props.selectedLocationId,
@@ -146,7 +152,7 @@ onBeforeUnmount(() => {
         :aria-label="'观察居民' + r.name"
         @click="emit('select-resident', r.id)"
       >
-        <i aria-hidden="true"></i>{{ r.name }}
+        <i aria-hidden="true"></i>{{ r.name }}<small v-if="event?.actor_id === r.id && activityNames[event.type]">{{ activityNames[event.type] }}</small>
       </button>
       <button
         v-for="place in locations"

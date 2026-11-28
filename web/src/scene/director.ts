@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createTerrain, groundHeight, sitePoint, travelPoint } from './terrain'
+import { RiverLife } from './riverLife'
+import { carryShape } from './carry'
 import { layItemOnGround, loadActorKit } from './actors'
 import type { Location, Resident, Snapshot, WorldEvent } from '@blue-star/world-sdk'
 
@@ -11,6 +13,7 @@ export interface SceneState {
   locations: Location[]
   residents: Resident[]
   items: GroundItem[]
+  survival?: Snapshot['survival']
   event: WorldEvent | null
   selectedResidentId?: string | null
   selectedLocationId?: string | null
@@ -65,6 +68,10 @@ export class ValleyDirector {
   private camera = new THREE.PerspectiveCamera(40, 1, 0.18, 520)
   private controls: OrbitControls
   private terrain: ReturnType<typeof createTerrain>
+  private life = new RiverLife()
+  private ambient = new THREE.HemisphereLight(0xcbe5ff, 0xada57b, 1.7)
+  private sunOffset = new THREE.Vector3(-36,50,-25)
+  private shownHour: number | null = null
   private sunlight = new THREE.DirectionalLight(0xffe4b5, 2.45)
   private kit: ActorKit | undefined
   private actors = new Map<string, Walker>()
@@ -117,7 +124,7 @@ export class ValleyDirector {
     this.scene.background = new THREE.Color(0xcad4c7)
     this.scene.fog = new THREE.Fog(0xb5cecc, 45, 154)
     this.sky = createSky()
-    this.scene.add(this.sky, new THREE.HemisphereLight(0xcbe5ff, 0xada57b, 1.7))
+    this.scene.add(this.sky, this.ambient, this.life.root)
     this.sunlight.castShadow = true
     this.sunlight.shadow.mapSize.set(1536, 1536)
     Object.assign(this.sunlight.shadow.camera, {
@@ -223,7 +230,12 @@ export class ValleyDirector {
       !!old && (epochChanged || (next.transition === false && old.event?.id !== next.event?.id))
     const canAnimate = !!old && !discontinuity && !this.reduced.matches
     this.displayed = next
+    if (next.survival !== old?.survival || next.locations !== old?.locations) {
+      this.life.sync(next.survival, next.locations)
+      this.setHour(next.survival?.clock.hour ?? null)
+    }
     if (discontinuity) {
+      for (const walker of this.actors.values()) walker.action = null
       this.callbacks.speech(null)
       this.currentSpeaker = null
       this.itemUpdateAt = null
@@ -252,9 +264,33 @@ export class ValleyDirector {
     // Never interpolate a first view from the camera's origin.
     if (!this.planted || !old || (!old.locations.length && next.locations.length)) this.frameScene()
   }
+  private setHour(hour: number | null) {
+    if(hour === this.shownHour) return
+    this.shownHour = hour
+    const angle = ((hour ?? 10) - 6) / 24 * Math.PI * 2
+    const height = Math.sin(angle)
+    const day = hour === null ? 1 : THREE.MathUtils.smoothstep(height,-.18,.26)
+    const dusk = hour === null ? 0 : 1-THREE.MathUtils.smoothstep(Math.abs(height),.04,.45)
+    this.ambient.intensity = .84+day*.86
+    this.ambient.color.set(0x95b9ee).lerp(new THREE.Color(0xcbe5ff),day)
+    this.ambient.groundColor.set(0x586576).lerp(new THREE.Color(0xada57b),day)
+    this.sunlight.intensity = .85+day*1.6
+    this.sunlight.color.set(0xa6c1ed).lerp(new THREE.Color(0xffe4b5),day).lerp(new THREE.Color(0xf3ad75),dusk*.72)
+    if (hour === null) this.sunOffset.set(-36,50,-25)
+    else this.sunOffset.set(-45*Math.cos(angle)*(day>.5?1:-1),18+Math.abs(height)*40,-22)
+    const fog = this.scene.fog as THREE.Fog
+    fog.color.set(0x41516d).lerp(new THREE.Color(0xb5cecc),day).lerp(new THREE.Color(0xd7b29e),dusk*.58)
+    this.terrain.setDaylight(day)
+    const shader = this.sky.material.uniforms
+    shader.daylight.value = day
+    shader.dusk.value = dusk
+    if(hour===null) shader.sunDirection.value.set(.045,.165,-1).normalize()
+    else shader.sunDirection.value.set(-.88*Math.cos(angle),Math.max(.06,Math.abs(height)), -.65).normalize()
+  }
   private syncActors(data: SceneState, animate: boolean) {
     const kit = this.kit!
     const ids = new Set(data.residents.map((r) => r.id))
+    const packs = new Map(data.survival?.packs.map(p=>[p.resident_id,p.goods]))
     for (const [id, a] of this.actors)
       if (!ids.has(id)) {
         a.figure.setHeld(null)
@@ -281,6 +317,8 @@ export class ValleyDirector {
           : null
         a.site = resident.location_id
       }
+      const goods=packs.get(resident.id)
+      a.figure.setLoad(goods ? carryShape(goods) : '')
       if (!animate) a.leg = null
       if (!a.leg) this.footing(resident.id, a.site, a.figure.root.position)
     }
@@ -442,9 +480,12 @@ export class ValleyDirector {
         speed = Math.min(1, t * 9, (1 - t) * 9)
         if (t === 1) a.leg = null
       }
-      if (a.action && (a.action.type === 'take' || a.action.type === 'drop')) {
-        const t = Math.min(1, (this.timeline - a.action.start) / 0.86)
-        reach = Math.sin(t * Math.PI)
+      const activity = a.action?.type || ''
+      const elapsed = a.action ? this.timeline - a.action.start : 10
+      const span = activity === 'rest' ? 1.8 : 1.05
+      const strength = this.reduced.matches ? 0 : Math.sin(Math.min(1, elapsed / span)*Math.PI)
+      if (activity === 'take' || activity === 'drop' || activity === 'gather' || activity === 'build') {
+        reach = strength
       }
       if (speaker && !a.leg && speaker.site === a.site) {
         const peer =
@@ -461,6 +502,8 @@ export class ValleyDirector {
         speed,
         this.reduced.matches ? 0 : reach,
         this.currentSpeaker?.id === id && !this.reduced.matches ? 1 : 0,
+        activity,
+        strength,
       )
     }
     if (!this.userOrbit) {
@@ -483,7 +526,7 @@ export class ValleyDirector {
     }
     const center = this.controls.target
     this.sunlight.target.position.copy(center)
-    this.sunlight.position.copy(center).add(facing.set(-36, 50, -25))
+    this.sunlight.position.copy(center).add(this.sunOffset)
     // Keep the distant hills hazy at eye level and the whole valley legible
     // when the observer lifts the camera above it.
     const fog = this.scene.fog as THREE.Fog
@@ -545,6 +588,7 @@ export class ValleyDirector {
     for (const a of this.actors.values()) a.figure.setHeld(null)
     this.kit?.dispose()
     this.terrain.dispose?.()
+    this.life.dispose()
     this.sunlight.shadow.dispose()
     this.sky.geometry.dispose()
     this.sky.material.dispose()
@@ -557,9 +601,16 @@ function createSky() {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
+    uniforms: {
+      daylight:{value:1}, dusk:{value:0},
+      sunDirection:{value:new THREE.Vector3(.045,.165,-1).normalize()},
+    },
     vertexShader: `varying vec3 ray; void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
       varying vec3 ray;
+      uniform float daylight;
+      uniform float dusk;
+      uniform vec3 sunDirection;
       float cloudHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.545);}
       float cloudNoise(vec2 p) {
         vec2 i=floor(p), w=fract(p); w=w*w*(3.-2.*w);
@@ -569,7 +620,7 @@ function createSky() {
         vec3 d=normalize(ray);
         float h=smoothstep(-.055,.24,d.y);
         vec3 col=mix(vec3(.81,.84,.7),vec3(.22,.51,.67),h);
-        vec3 sun=normalize(vec3(.045,.165,-1.));
+        vec3 sun=sunDirection;
         float light=dot(d,sun);
         col+=vec3(.64,.32,.055)*pow(max(0.,light),35.);
         // Fields of broad, thin cirrus share the same morning light as the bank.
@@ -579,6 +630,14 @@ function createSky() {
         float veil=smoothstep(.51,.77,n)*smoothstep(.025,.18,d.y)*.40;
         col=mix(col,vec3(.93,.91,.77),veil);
         col=mix(col,vec3(1.,.95,.76),smoothstep(.99965,.99983,light)*.9);
+        vec3 nocturne=mix(vec3(.077,.11,.17),vec3(.012,.028,.072),h);
+        vec2 across=vec2(atan(d.z,d.x), asin(d.y));
+        vec2 stars=across*185.;
+        float pin=1.-smoothstep(.03,.15,length(fract(stars)-.5));
+        nocturne+=vec3(.59,.7,.89)*pin*step(.967,cloudHash(floor(stars)))*smoothstep(.05,.3,d.y);
+        nocturne+=vec3(.61,.70,.79)*smoothstep(.9995,.99982,light);
+        col=mix(nocturne,col,daylight);
+        col+=vec3(.26,.11,.043)*dusk*(1.-h);
         gl_FragColor=vec4(col,1.);
         #include <colorspace_fragment>
       }`,

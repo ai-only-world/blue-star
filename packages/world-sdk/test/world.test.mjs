@@ -51,3 +51,52 @@ test('client encodes selected world and identity, exposes server rule errors', a
   assert.equal(calls[1][1].headers.Authorization, 'Bearer ' + 'a'.repeat(64))
   assert.equal(calls[1][1].redirect, 'error')
 })
+
+const survival = (cursor, tick) => ({
+  cursor, clock: { day: Math.floor(tick / 24) + 1, hour: tick % 24, tick, day_seconds: 900 },
+  bodies: [], packs: [], sites: [], camps: [], tribes: [],
+})
+
+test('world updates combine a time checkpoint with exactly its own event prefix', async () => {
+  const before = { ...initial, survival: survival(0, 0) }
+  const checkpoint = survival(2, 0)
+  const client = createWorldClient('', async path => {
+    if (path === '/api/survival?after=0&tick=0') return Response.json(checkpoint)
+    assert.equal(path, '/api/events?after=0')
+    return Response.json({ events: events.slice(0, 3), cursor: 3, has_more: false })
+  })
+  const live = await client.updateWorld(before)
+  assert.deepEqual(live.survival, checkpoint)
+  assert.equal(live.cursor, 2)
+  assert.equal(live.residents[0].location_id, 'shoal')
+  assert.deepEqual(live.events, events.slice(0, 2))
+  assert.equal(Object.hasOwn(applyEvents(live, [events[2]]), 'survival'), false)
+})
+
+test('idle polling observes an advancing clock without replacing the journal', async () => {
+  const before = { ...initial, survival: survival(0, 23) }
+  const next = survival(0, 24)
+  let calls = 0
+  const client = createWorldClient('', async path => {
+    assert.equal(path, '/api/survival?after=0&tick=' + (calls === 0 ? 23 : 24))
+    return calls++ === 0 ? Response.json(next) : new Response(null, { status: 204 })
+  })
+  const live = await client.updateWorld(before)
+  assert.equal(live.survival.clock.day, 2)
+  assert.equal(live.events, before.events)
+  assert.equal(await client.updateWorld(live), live)
+  assert.equal(calls, 2)
+})
+
+test('an inconsistent page triggers a full snapshot before displaying stock or people', async () => {
+  const fresh = { ...initial, cursor: 1, survival: survival(1, 0) }
+  const client = createWorldClient('', async path => {
+    switch (path) {
+      case '/api/survival?after=0&tick=0': return Response.json(survival(3, 0))
+      case '/api/events?after=0': return Response.json({ events: [], cursor: 0, has_more: false })
+      case '/api/world': return Response.json(fresh)
+      default: throw new Error(path)
+    }
+  })
+  assert.deepEqual(await client.updateWorld({ ...initial, survival: survival(0, 0) }), fresh)
+})

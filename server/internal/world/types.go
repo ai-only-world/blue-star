@@ -37,6 +37,7 @@ type Action struct {
 }
 
 type Event struct {
+	Day        int64  `json:"day,omitempty"`
 	ID         int64  `json:"id"`
 	Type       string `json:"type"`
 	ActorID    string `json:"actor_id"`
@@ -55,6 +56,7 @@ type Page struct {
 }
 
 type Snapshot struct {
+	Survival  *Survival   `json:"survival,omitempty"`
 	Items     []SceneItem `json:"items"`
 	Locations []Location  `json:"locations"`
 	Residents []Resident  `json:"residents"`
@@ -63,6 +65,7 @@ type Snapshot struct {
 }
 
 type Observation struct {
+	Survival  *Survival  `json:"survival"`
 	Self      Resident   `json:"self"`
 	Location  Location   `json:"location"`
 	Nearby    []Resident `json:"nearby"`
