@@ -60,6 +60,9 @@ func New(store *world.Store) http.Handler {
 	register("/api/world", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.Snapshot(r.Context())
 	})
+	register("/api/replays/first-encounter", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.FirstEncounter(r.Context())
+	})
 	register("/api/events", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		query := r.URL.Query()
 		if ids, ok := query["actor_id"]; ok {

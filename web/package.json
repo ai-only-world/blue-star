@@ -9,9 +9,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@blue-star/world-sdk": "workspace:*",
+    "three": "0.187.0",
     "vue": "^3.5.0"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/three": "0.187.0",
+    "tailwindcss": "4.3.5",
     "@vitejs/plugin-vue": "^6.0.0",
     "typescript": "~5.9.0",
     "vite": "^7.0.0",

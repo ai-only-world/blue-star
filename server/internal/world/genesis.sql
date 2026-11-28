@@ -6,12 +6,6 @@ CREATE TABLE IF NOT EXISTS locations (
     y INTEGER NOT NULL,
     reach INTEGER NOT NULL UNIQUE
 );
-INSERT OR IGNORE INTO locations VALUES
-    ('spring','林间河源','山泉从石缝中流出。溪边的林地潮湿而安静。',19,18,1),
-    ('shoal','卵石浅滩','清水漫过一片卵石，岸上散落着细枝。沿岸能走向林间河源或柳湾。',41,32,2),
-    ('bend','柳湾','低垂的柳枝掠过水面，河流在这里拐了一个弯。',51,51,3),
-    ('reeds','芦苇岸','芦苇在风中轻响，一条狭窄的小径沿岸伸展。',72,65,4),
-    ('mouth','下游湿地','几道水流汇入湿地，软泥上印着鸟的足迹。',82,84,5);
 
 CREATE TABLE IF NOT EXISTS residents (
     id TEXT PRIMARY KEY,
@@ -28,13 +22,6 @@ CREATE TABLE IF NOT EXISTS items (
     owner_id TEXT REFERENCES residents(id),
     CHECK ((location_id IS NULL) <> (owner_id IS NULL))
 );
-INSERT OR IGNORE INTO items(id,name,location_id) VALUES
-    ('spring-stone','青石','spring'),
-    ('shoal-branch','枯枝','shoal'),
-    ('shoal-pebble','卵石','shoal'),
-    ('bend-twig','柳枝','bend'),
-    ('reeds-stalk','苇杆','reeds'),
-    ('mouth-shell','河蚌壳','mouth');
 
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
@@ -54,3 +41,13 @@ CREATE TABLE IF NOT EXISTS heard (
     event_id INTEGER NOT NULL REFERENCES events(id),
     PRIMARY KEY (resident_id,event_id)
 );
+
+CREATE TABLE IF NOT EXISTS world_rules (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    definition TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS heard_by_event ON heard(event_id,resident_id);
+CREATE INDEX IF NOT EXISTS arrivals_by_event ON events(id,actor_id) WHERE kind='join';
+CREATE INDEX IF NOT EXISTS resident_path ON events(actor_id,id DESC) WHERE kind IN ('join','move');
+CREATE INDEX IF NOT EXISTS item_path ON events(target,id DESC) WHERE kind IN ('take','drop');

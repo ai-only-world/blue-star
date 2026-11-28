@@ -21,6 +21,14 @@ type Item struct {
 	Name string `json:"name"`
 }
 
+// A SceneItem is either on the ground at a location or carried by a resident.
+type SceneItem struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	LocationID string `json:"location_id,omitempty"`
+	OwnerID    string `json:"owner_id,omitempty"`
+}
+
 type Action struct {
 	RequestID string `json:"request_id"`
 	Type      string `json:"type"`
@@ -47,10 +55,11 @@ type Page struct {
 }
 
 type Snapshot struct {
-	Locations []Location `json:"locations"`
-	Residents []Resident `json:"residents"`
-	Events    []Event    `json:"events"`
-	Cursor    int64      `json:"cursor"`
+	Items     []SceneItem `json:"items"`
+	Locations []Location  `json:"locations"`
+	Residents []Resident  `json:"residents"`
+	Events    []Event     `json:"events"`
+	Cursor    int64       `json:"cursor"`
 }
 
 type Observation struct {

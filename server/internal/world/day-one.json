@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "spawn_cycle": ["shoal", "bend", "reeds", "spring", "mouth"],
+  "locations": [
+    {"id":"spring","name":"林间河源","description":"山泉从石缝中流出。溪边的林地潮湿而安静。","x":19,"y":18,"exits":["shoal"]},
+    {"id":"shoal","name":"卵石浅滩","description":"清水漫过一片卵石，岸上散落着细枝。沿岸能走向林间河源或柳湾。","x":41,"y":32,"exits":["spring","bend"]},
+    {"id":"bend","name":"柳湾","description":"低垂的柳枝掠过水面，河流在这里拐了一个弯。","x":51,"y":51,"exits":["shoal","reeds"]},
+    {"id":"reeds","name":"芦苇岸","description":"芦苇在风中轻响，一条狭窄的小径沿岸伸展。","x":72,"y":65,"exits":["bend","mouth"]},
+    {"id":"mouth","name":"下游湿地","description":"几道水流汇入湿地，软泥上印着鸟的足迹。","x":82,"y":84,"exits":["reeds"]}
+  ],
+  "items": [
+    {"id":"spring-stone","name":"青石","location_id":"spring"},
+    {"id":"shoal-branch","name":"枯枝","location_id":"shoal"},
+    {"id":"shoal-pebble","name":"卵石","location_id":"shoal"},
+    {"id":"bend-twig","name":"柳枝","location_id":"bend"},
+    {"id":"reeds-stalk","name":"苇杆","location_id":"reeds"},
+    {"id":"mouth-shell","name":"河蚌壳","location_id":"mouth"}
+  ]
+}

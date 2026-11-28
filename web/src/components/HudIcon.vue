@@ -1,0 +1,22 @@
+<script setup lang="ts">
+const glyphs = {
+  people: ['M16 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M13 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0', 'M16 4.2a3 3 0 0 1 0 5.7M20 20v-2a4 4 0 0 0-3-3.9'],
+  journal: ['M5 4h14v16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 1-2Z','M8 4v16M11 8h5M11 12h4'],
+  arrow: ['M4 12h15m-6-6 6 6-6 6'],
+  external: ['M6 18 18 6M7 6h11v11'],
+  down: ['m6 9 6 6 6-6'],
+  close: ['m6 6 12 12M18 6 6 18'],
+  focus: ['M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5','M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0'],
+  map: ['m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16'],
+  plus: ['M5 12h14M12 5v14'], minus: ['M5 12h14'],
+  play: ['m8 5 10.5 7L8 19V5Z'], pause: ['M8 5v14M16 5v14'],
+  back: ['m11 5-7 7 7 7M4 12h10a5 5 0 0 0 5-5'],
+  pin: ['M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z','M14.2 10a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 1 1 4.4 0'],
+  hand: ['M7 12V6a1.5 1.5 0 1 1 3 0v5-7a1.5 1.5 0 1 1 3 0v7-6a1.5 1.5 0 1 1 3 0v6-4a1.5 1.5 0 1 1 3 0v7c0 4-2.5 7-6.5 7-2.5 0-4-.9-5.4-2.6l-3.4-4.2a1.5 1.5 0 0 1 2.2-2.1L8 14'],
+  signal: ['M4 18v2m5-7v7m5-12v12m5-17v17'],
+  replay: ['M4 11a8 8 0 1 1 1 6','M4 4v7h7','m11.5 8 5 4-5 4V8Z'],
+  item: ['m4 8 8-4 8 4v9l-8 4-8-4V8Zm0 0 8 4 8-4m-8 4v9'],
+} as const
+defineProps<{ name: keyof typeof glyphs }>()
+</script>
+<template><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path v-for="line in glyphs[name]" :key="line" :d="line" /></svg></template>

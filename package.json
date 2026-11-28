@@ -1,0 +1,14 @@
+{
+  "name": "blue-star",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.5.0",
+  "scripts": {
+    "dev": "pnpm --filter blue-star-observatory dev",
+    "build": "pnpm -r --if-present run build",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
