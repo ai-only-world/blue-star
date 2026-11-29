@@ -172,6 +172,11 @@ func registerOperations(store *world.Store, o *Operations, register func(string,
 		if err != nil {
 			return nil, err
 		}
+		if c.Action != "activity" && c.Action != "status" {
+			if err = store.CanAct(r.Context(), actor.ID); err != nil {
+				return nil, err
+			}
+		}
 		if c.Action == "report" {
 			ok, err := store.CanReport(r.Context(), actor.ID, c.Note)
 			if err != nil {

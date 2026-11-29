@@ -82,6 +82,14 @@ function nextAction(state: PetState): Intent | null {
     if(found)return {type:'bottle_pick',target:found.id}
   }
   const paths = pathsFrom(state)
+  if (task?.kind === 'rendezvous') {
+    if (!state.visit || state.visit.id !== task.recipient || here === 'bend') return null
+    const toward = paths.get('bend')
+    if (toward) return { type: 'move', target: toward }
+  }
+  if (body.hunger >= 70 && !food && site.resources.berries) return { type: 'gather', target: 'berries' }
+  const aid = o.life?.choices.find(c => ['vital_water','vital_berries','vital_meat'].includes(c.type))
+  if (aid && body.hunger < 70 && body.thirst < 70) return { type: aid.type as LifeActionType, target: aid.target }
   let destination: string | undefined
   if (task?.kind === 'outing') {
     if (task.item) destination = paths.get(task.home)

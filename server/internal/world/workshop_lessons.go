@@ -17,7 +17,7 @@ type workLesson struct {
 }
 
 const workLessonSelect = `SELECT l.id,l.piece,l.teacher,l.learner,l.state,l.hint,l.place,l.wood,l.fiber,l.day,
-	p.name,p.method,t.name,s.name,(t.location_id=s.location_id AND COALESCE(i.owner_id,'')=t.id),
+	p.name,p.method,t.name,s.name,(t.location_id=s.location_id AND COALESCE(i.owner_id,'')=t.id AND p.maker=t.id),
 	(p.trial IS NOT NULL AND p.passed)
 	FROM work_lessons l JOIN work_pieces p ON p.id=l.piece
 	JOIN residents t ON t.id=l.teacher JOIN residents s ON s.id=l.learner
@@ -33,7 +33,7 @@ func scanWorkLesson(row scanner) (workLesson, error) {
 func requestWorkLesson(ctx context.Context, tx *sql.Tx, r Resident, piece string, e *Event) error {
 	var teacher, name, teacherName string
 	err := tx.QueryRowContext(ctx, `SELECT i.owner_id,i.name,t.name FROM items i JOIN work_pieces p ON p.id=i.id
-		JOIN residents t ON t.id=i.owner_id WHERE i.id=? AND t.location_id=? AND i.owner_id<>?`,
+		JOIN residents t ON t.id=i.owner_id WHERE i.id=? AND t.location_id=? AND i.owner_id<>? AND i.owner_id=p.maker`,
 		piece, r.LocationID, r.ID).Scan(&teacher, &name, &teacherName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return conflict("请向同一河段拿着作品的居民请教。")

@@ -12,10 +12,11 @@ import (
 var ecologySchema string
 
 type Body struct {
-	ResidentID string `json:"resident_id"`
-	Hunger     int    `json:"hunger"`
-	Thirst     int    `json:"thirst"`
-	Energy     int    `json:"energy"`
+	Vital      *VitalState `json:"vital,omitempty"`
+	ResidentID string      `json:"resident_id"`
+	Hunger     int         `json:"hunger"`
+	Thirst     int         `json:"thirst"`
+	Energy     int         `json:"energy"`
 }
 
 type Pack struct {
@@ -232,7 +233,7 @@ func applyEcology(ctx context.Context, tx *sql.Tx, r Resident, a Action, e *Even
 			return true, conflict("请把物资交给同地的另一位居民。")
 		}
 		var name string
-		err = tx.QueryRowContext(ctx, `SELECT name FROM residents WHERE id=? AND location_id=?`, a.Target, r.LocationID).Scan(&name)
+		err = tx.QueryRowContext(ctx, `SELECT name FROM living_residents WHERE id=? AND location_id=?`, a.Target, r.LocationID).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) {
 			return true, conflict("收取物资的居民须在同一河段。")
 		}

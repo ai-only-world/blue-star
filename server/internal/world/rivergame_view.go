@@ -151,7 +151,7 @@ func riverEditionChoices(ctx context.Context, tx *sql.Tx, r Resident, game river
 	}
 	v.Choices = append(v.Choices, LifeChoice{Type: "game_variant", Target: game.id,
 		Label: "改编「" + game.rules.Name + "」", Prompt: riverRulesPrompt, Example: string(encoded)})
-	peers, err := tx.QueryContext(ctx, `SELECT p.id,p.name FROM residents p WHERE p.location_id=? AND p.id<>?
+	peers, err := tx.QueryContext(ctx, `SELECT p.id,p.name FROM living_residents p WHERE p.location_id=? AND p.id<>?
 		AND NOT EXISTS (SELECT 1 FROM river_matches m WHERE m.game=? AND m.place=? AND m.phase IN ('invited','playing')
 		AND min(m.host,m.guest)=min(?,p.id) AND max(m.host,m.guest)=max(?,p.id)) ORDER BY p.rowid LIMIT 12`,
 		r.LocationID, r.ID, game.id, r.LocationID, r.ID, r.ID)

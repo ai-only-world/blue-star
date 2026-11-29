@@ -35,12 +35,27 @@ export interface Item {
   name: string
 }
 
+export interface Biography {
+  meeting?: { name: string; event_id: number; day: number }
+  resident: Resident
+  birth: WorldEvent
+  death?: WorldEvent
+  events: WorldEvent[]
+  items: Item[]
+}
+
+export interface ItemHistory extends Item {
+  lineage: (Item & { maker: Resident; day: number; teacher?: string; lesson?: string; taught_day?: number })[]
+  students: LifeEntry[]
+  events: WorldEvent[]
+}
+
 export type WorldItem = Item & (
   | { location_id: string; owner_id?: never }
   | { owner_id: string; location_id?: never }
 )
 
-export type Action = { request_id: string } & (
+export type Action = { request_id: string; notice?: number } & (
   | { type: 'move' | 'take' | 'drop'; target: string }
   | { type: 'give_item'; target: string; text: string }
   | { type: 'say'; text: string }
@@ -51,7 +66,7 @@ export type Action = { request_id: string } & (
 
 export interface WorldEvent {
   id: number
-  type: Action['type'] | 'join' | 'bottle_pack' | 'bottle_unpack'
+  type: Action['type'] | 'join' | 'bottle_pack' | 'bottle_unpack' | `visit_${string}`
   at: string
   actor_id: string
   actor_name: string
@@ -187,7 +202,8 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
         await send('pet/' + route, signal, 'POST', token, body)
       }
       return {
-        lifeAction: (action: LifeChoiceAction & { request_id: string }, signal?: AbortSignal) =>
+        pulseVisit: (id: string, signal?: AbortSignal) => write('visit/pulse', { id }, signal),
+        lifeAction: (action: LifeChoiceAction & { request_id: string; notice?: number }, signal?: AbortSignal) =>
           request<WorldEvent>('pet/life/actions', signal, 'POST', token, action),
         book: (signal?:AbortSignal)=>request<BottleBook>('bottles/book',signal,'GET',token),
         complaint: (input:Complaint,signal?:AbortSignal)=>request<Pick<ServiceState,'reports'>>('roles/service',signal,'POST',token,input),
@@ -202,6 +218,9 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
       }
     },
     snapshot, events, survivalSince,
+    event: (id: number, signal?: AbortSignal) => request<WorldEvent>('events/' + id, signal),
+    biography: (id: string, signal?: AbortSignal) => request<Biography>('residents/' + encodeURIComponent(id) + '/biography', signal),
+    itemHistory: (id: string, signal?: AbortSignal) => request<ItemHistory>('items/' + encodeURIComponent(id) + '/history', signal),
     life: (signal?: AbortSignal) => request<LifeView>('life', signal),
     lifeSource: (ref: string, signal?: AbortSignal) => request<LifeEntry>('life/source/' + encodeURIComponent(ref), signal),
     timelines: (signal?: AbortSignal) => request<{ timelines: Timeline[] }>('timelines', signal),
@@ -282,6 +301,7 @@ export function createWorldClient(baseURL = '', transport: typeof fetch = fetch)
 
 const sealedTransfers = new Set<WorldEvent['type']>([
   'gift_add', 'gift_open', 'riddle_hide', 'riddle_solve', 'letter_seal', 'letter_interpret',
+  'legacy_seal', 'legacy_recall', 'legacy_claim', 'vital_death',
 ])
 
 /** Reconstruct a replay scene with the encounter's item_frames. Sealed transfers
@@ -300,6 +320,7 @@ export function applyEvents(snapshot: Snapshot, events: readonly WorldEvent[], c
     if (event.type === 'join' || event.type === 'move') {
       residents.set(event.actor_id, { id: event.actor_id, name: event.actor_name, location_id: event.location_id })
     }
+    if (event.type === 'vital_death') residents.delete(event.actor_id)
     const frame = itemFrames?.[event.id]
     if (frame) {
       items = new Map(frame.map(item => [item.id, item]))

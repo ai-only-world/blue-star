@@ -13,7 +13,7 @@ func ecologyView(ctx context.Context, tx *sql.Tx, locations []Location, resident
 	if resident != nil {
 		filter, args = " WHERE resident_id=?", []any{resident.ID}
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT resident_id,hunger,thirst,energy,updated_tick FROM vitals"+filter+" ORDER BY resident_id", args...)
+	rows, err := tx.QueryContext(ctx, "SELECT resident_id,hunger,thirst,energy,updated_tick,COALESCE(f.notice,0),COALESCE(f.rounds,0),COALESCE(f.death,0) FROM vitals LEFT JOIN resident_fates f ON f.resident=resident_id"+filter+" ORDER BY resident_id", args...)
 	if err != nil {
 		return view, err
 	}
@@ -22,10 +22,26 @@ func ecologyView(ctx context.Context, tx *sql.Tx, locations []Location, resident
 	for rows.Next() {
 		var b Body
 		var from int64
-		if err := rows.Scan(&b.ResidentID, &b.Hunger, &b.Thirst, &b.Energy, &from); err != nil {
+		var v VitalState
+		if err := rows.Scan(&b.ResidentID, &b.Hunger, &b.Thirst, &b.Energy, &from, &v.Notice, &v.Rounds, &v.Death); err != nil {
 			return view, err
 		}
-		view.Bodies = append(view.Bodies, projectedBody(b, from, tick))
+		if v.Death > 0 {
+			v.Status = "deceased"
+			b.Vital = &v
+		} else {
+			b = projectedBody(b, from, tick)
+			if v.Notice > 0 || b.Hunger == 100 || b.Thirst == 100 {
+				if v.Notice == 0 {
+					if err := tx.QueryRowContext(ctx, noticeAnchor, b.ResidentID).Scan(&v.Notice); err != nil {
+						return view, err
+					}
+				}
+				v.Status = "critical"
+				b.Vital = &v
+			}
+		}
+		view.Bodies = append(view.Bodies, b)
 		goods := map[string]int{}
 		packs[b.ResidentID] = goods
 		view.Packs = append(view.Packs, Pack{ResidentID: b.ResidentID, Goods: goods})

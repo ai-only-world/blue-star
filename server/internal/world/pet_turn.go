@@ -22,6 +22,9 @@ func (s *Store) ClaimPet(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return err
+	}
 	p, err := loadPet(ctx, tx, r.ID)
 	if err != nil {
 		return err
@@ -46,6 +49,7 @@ func (s *Store) ClaimPet(ctx context.Context, token string) error {
 }
 
 type PetTurn struct {
+	Notice   int64   `json:"notice,omitempty"`
 	Revision int64   `json:"revision"`
 	Cursor   int64   `json:"cursor"`
 	Action   *Action `json:"action"`
@@ -64,6 +68,9 @@ func (s *Store) StepPet(ctx context.Context, token string, turn PetTurn) error {
 	defer tx.Rollback()
 	r, err := petResident(ctx, tx, token)
 	if err != nil {
+		return err
+	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
 		return err
 	}
 	p, err := loadPet(ctx, tx, r.ID)
@@ -101,8 +108,25 @@ func (s *Store) StepPet(ctx context.Context, token string, turn PetTurn) error {
 	if task == nil {
 		p.next = now + min(int64(12000), max(int64(5000), s.daySeconds*1000/24))
 	}
+	if task != nil && task.Kind == "rendezvous" {
+		v, err := currentVisit(ctx, tx, r.ID, token, now)
+		if err != nil {
+			return err
+		}
+		if v == nil || v.ID != task.Recipient {
+			p.Task = nil
+			turn.Action = nil
+			turn.Notice = 0
+		}
+	}
+	if turn.Action == nil && !turn.Finish && o.Survival.Bodies[0].Vital != nil && turn.Notice != 0 {
+		turn.Action = &Action{Type: "vital_wait"}
+	}
 	if turn.Action != nil {
 		a := *turn.Action
+		if turn.Notice != 0 {
+			a.Notice = turn.Notice
+		}
 		// This revision uniquely identifies one turn. The world event and the
 		// incremented revision commit together, even if the response is lost.
 		a.RequestID = strconv.FormatInt(p.revision, 10)
@@ -142,6 +166,11 @@ func (s *Store) advancePetTask(ctx context.Context, tx *sql.Tx, p *petProfile, o
 		return nil
 	}
 	switch t.Kind {
+	case "rendezvous":
+		if e.LocationID == "bend" {
+			p.Task = nil
+			p.record("return", "已到柳湾赴约。", e.Day, e.ID)
+		}
 	case "bottle_send":
 		if a.Type == "bottle_cast" {
 			p.Task = nil

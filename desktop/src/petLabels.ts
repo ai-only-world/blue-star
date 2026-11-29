@@ -18,6 +18,10 @@ export function itemName(id: string, state: PetState) {
   return state.observation.inventory.find((item) => item.id === id)?.name ?? goods[id] ?? id
 }
 export function activity(state: PetState) {
+  if (state.observation.survival.bodies[0]?.vital?.status === 'deceased') return '生平已收入纪念册'
+  if (state.observation.survival.bodies[0]?.vital?.status === 'critical') return '需要食物和饮水'
+  if (state.task?.kind === 'rendezvous') return '正在去柳湾赴约'
+  if (state.visit?.phase === 'visiting') return state.visit.guest.id === state.observation.self.id ? '正在'+state.visit.host.name+'家做客' : '正在接待'+state.visit.guest.name
   if (state.task?.kind === 'bottle_send') return '去河岸投瓶'
   if (state.task?.kind === 'bottle_find') return '沿岸寻找漂流瓶'
   if (state.task?.kind === 'gift') return '在找收礼的伙伴'

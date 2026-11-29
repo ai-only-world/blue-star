@@ -17,7 +17,7 @@ func (a Action) validate() error {
 	if strings.HasPrefix(a.Type, "bottle_") {
 		return validateBottle(a)
 	}
-	if lifeHandler(a.Type) != nil {
+	if lifeHandler(a.Type) != nil || strings.HasPrefix(a.Type, "vital_") {
 		return validateLifeInput(a)
 	}
 	switch a.Type {
@@ -115,10 +115,41 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 	if prior, err := previousBottleAction(ctx, tx, r, a); !errors.Is(err, sql.ErrNoRows) {
 		return prior, err
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return e, err
+	}
+	at := s.now()
+	clock := s.clockAt(at)
+	if err = prepareVital(ctx, tx, r.ID, clock.Tick); err != nil {
+		return e, err
+	}
+	e, err = s.performAction(ctx, tx, r, a, pet, clock, at)
+	if err != nil {
+		return e, err
+	}
+	if e.Type == "move" {
+		r.LocationID = e.LocationID
+		if err = recordEncounters(ctx, tx, e); err != nil {
+			return e, err
+		}
+	}
+	if e.Type == "vital_berries" || e.Type == "vital_meat" || e.Type == "vital_water" {
+		if err = s.settleVital(ctx, tx, Resident{ID: a.Target, LocationID: r.LocationID}, clock, at, 0); err != nil {
+			return e, err
+		}
+	}
+	return e, s.settleVital(ctx, tx, r, clock, at, a.Notice)
+}
+
+func (s *Store) performAction(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet bool, clock Clock, at time.Time) (Event, error) {
+	var e Event
+	var err error
 	if !pet {
 		var managed bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pet_profiles WHERE resident_id=?
-			AND (json_extract(save,'$.mode')='roam' OR json_extract(save,'$.task') IS NOT NULL))`, r.ID).Scan(&managed)
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pet_profiles WHERE resident_id=?1
+			AND (json_extract(save,'$.mode')='roam' OR json_extract(save,'$.task') IS NOT NULL)
+			AND NOT (?2 IN ('drink','eat','vital_help') AND EXISTS(
+			  SELECT 1 FROM resident_fates WHERE resident=?1 AND death IS NULL)))`, r.ID, a.Type).Scan(&managed)
 		if err != nil {
 			return e, err
 		}
@@ -129,8 +160,7 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 	if strings.HasPrefix(a.Type, "bottle_") {
 		return s.bottleAction(ctx, tx, r, a)
 	}
-	at := s.now()
-	clock := s.clockAt(at)
+
 	if a.Type == "radio_publish" && clock.Hour < 18 {
 		return Event{}, conflict("蓝星电台在傍晚六点开播。")
 	}
@@ -160,7 +190,7 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 				return e, invalid("请选择另一位居民。")
 			}
 			var name string
-			err = tx.QueryRowContext(ctx, "SELECT name FROM residents WHERE id=? AND location_id=?", a.Text, r.LocationID).Scan(&name)
+			err = tx.QueryRowContext(ctx, "SELECT name FROM living_residents WHERE id=? AND location_id=?", a.Text, r.LocationID).Scan(&name)
 			if errors.Is(err, sql.ErrNoRows) {
 				return e, conflict("收礼的居民须在同一河段。")
 			}
@@ -183,6 +213,10 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 		case "say":
 			e.Text = a.Text
 		default:
+			if strings.HasPrefix(a.Type, "vital_") {
+				err = s.vitalAction(ctx, tx, r, a, &e, clock)
+				break
+			}
 			if act := lifeHandler(a.Type); act != nil {
 				err = act(ctx, tx, r, a, &e)
 				break
@@ -208,10 +242,15 @@ func (s *Store) actAs(ctx context.Context, tx *sql.Tx, r Resident, a Action, pet
 			return e, err
 		}
 	}
-	if a.Type == "say" {
+	if a.Type == "say" || a.Type == "vital_help" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO heard(resident_id,event_id)
-			SELECT id,? FROM residents WHERE location_id=? AND id<>?`, e.ID, r.LocationID, r.ID)
+			SELECT id,? FROM living_residents WHERE location_id=? AND id<>?`, e.ID, r.LocationID, r.ID)
 		if err != nil {
+			return e, err
+		}
+	}
+	if a.Type == "vital_berries" || a.Type == "vital_meat" || a.Type == "vital_water" {
+		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO heard(resident_id,event_id) VALUES(?,?)", a.Target, e.ID); err != nil {
 			return e, err
 		}
 	}

@@ -90,6 +90,12 @@ def decide(profile, observation, memory):
         return do("drink")
     if body["hunger"] >= 39 and food:
         return do("eat", carries_food)
+    # Use a real portion from our pack when we can help a neighbour.
+    if body["hunger"] < 70 and body["thirst"] < 70:
+        aid = next((c for c in observation.get("life", {}).get("choices", [])
+                    if c["type"] in ("vital_water", "vital_berries", "vital_meat")), None)
+        if aid:
+            return do(aid["type"], aid["target"])
     if body["energy"] <= 23:
         return do("rest")
 

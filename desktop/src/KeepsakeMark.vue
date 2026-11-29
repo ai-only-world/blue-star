@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 const props = defineProps<{ item: string }>()
 const shape = computed(() => {
+  if (props.item.startsWith('craft-')) return 'basket'
   if (props.item === 'berries') return 'berry'
   if (props.item.includes('shell')) return 'shell'
   if (/wood|branch|twig/.test(props.item)) return 'twig'

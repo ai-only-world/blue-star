@@ -24,12 +24,13 @@ type LifeEntry struct {
 }
 
 type LifeChoice struct {
-	Type    string `json:"type"`
-	Kind    string `json:"kind,omitempty"`
-	Target  string `json:"target,omitempty"`
-	Label   string `json:"label"`
-	Prompt  string `json:"prompt,omitempty"`
-	Example string `json:"example,omitempty"`
+	Type         string `json:"type"`
+	Kind         string `json:"kind,omitempty"`
+	Target       string `json:"target,omitempty"`
+	Label        string `json:"label"`
+	Prompt       string `json:"prompt,omitempty"`
+	OptionalText bool   `json:"optional_text,omitempty"`
+	Example      string `json:"example,omitempty"`
 }
 
 type LifeView struct {
@@ -42,6 +43,8 @@ type lifeAction func(context.Context, *sql.Tx, Resident, Action, *Event) error
 func lifeHandler(kind string) lifeAction {
 	group, _, _ := strings.Cut(kind, "_")
 	switch group {
+	case "legacy":
+		return legacyAction
 	case "work":
 		return workshopAction
 	case "game":
@@ -67,7 +70,7 @@ func validateLifeInput(a Action) error {
 func readLife(ctx context.Context, tx *sql.Tx, r *Resident, clock Clock) (LifeView, error) {
 	view := LifeView{Entries: []LifeEntry{}, Choices: []LifeChoice{}}
 	for _, read := range []func(context.Context, *sql.Tx, *Resident, int64, *LifeView) error{
-		workshopView, rivergameView, riverlifeView, keepsakeView, riverstoryView,
+		workshopView, rivergameView, riverlifeView, keepsakeView, riverstoryView, legacyView,
 	} {
 		if err := read(ctx, tx, r, clock.Day, &view); err != nil {
 			return LifeView{}, err
@@ -145,7 +148,7 @@ func (s *Store) addRiverbankChoices(o *Observation) {
 // actAs checks the request receipt before the desktop runner's current mode:
 // a lost confirmation can still be recovered after the resident departs.
 func (s *Store) PetLifeAction(ctx context.Context, token string, a Action) (Event, error) {
-	if lifeHandler(a.Type) == nil {
+	if lifeHandler(a.Type) == nil && !strings.HasPrefix(a.Type, "vital_") {
 		switch a.Type {
 		case "move", "take", "gather", "rest", "drink", "eat":
 		default:

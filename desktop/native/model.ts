@@ -119,7 +119,7 @@ export async function modelTurn(
     const option = activities[answer.choice - choices.length]
     const action: Intent = { type: option.type }
     if (option.target) action.target = option.target
-    if (option.prompt) {
+    if (option.prompt && (!option.optional_text || answer.text)) {
       if (typeof answer.text !== 'string' || !answer.text.trim() || [...answer.text].length > 2048)
         throw new Error('这项河岸活动需要按提示填写内容。')
       action.text = answer.text.trim()

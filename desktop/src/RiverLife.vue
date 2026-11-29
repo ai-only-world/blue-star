@@ -5,9 +5,9 @@ import { placeName } from './petLabels'
 import RiverChoiceEditor from './RiverChoiceEditor.vue'
 import RiverRadio from './RiverRadio.vue'
 
-const props = defineProps<{ state: PetState; offline?: boolean; confirming?: boolean; receipt?: WorldEvent }>()
+const props = defineProps<{ state: PetState; offline?: boolean; confirming?: boolean; receipt?: WorldEvent; initialGroup?: string }>()
 const section = ref<'act' | 'notes' | 'radio'>('act')
-const group = ref('')
+const group = ref(props.initialGroup ?? '')
 const reading = ref('')
 const selected = ref<LifeChoice>()
 const draft = ref('')
@@ -15,12 +15,12 @@ const feedback = ref('')
 const submitting = ref(false)
 let awaitingChoice = ''
 const titles: Record<string, string> = {
-  work: '试造与学艺', game: '河岸游戏', shop: '合伙开店', trip: '结伴远行', swapday: '交换一天生活',
+  vital: '濒危与救援', legacy: '身后托付', work: '试造与学艺', game: '河岸游戏', shop: '合伙开店', trip: '结伴远行', swapday: '交换一天生活',
   gift: '准备惊喜', riddle: '埋谜寻宝', letter: '给未来的信', story: '同一天的回忆',
   rumor: '沿河传话', song: '河岸民歌', radio: '采访与播音', shore: '走动与补给',
 }
 const kindGroup: Record<string, string> = {
-  craft: 'work', lesson: 'work', match: 'game', interview: 'radio',
+  craft: 'work', lesson: 'work', match: 'game', interview: 'radio', inheritance: 'legacy',
 }
 const life = computed(() => props.state.observation.life)
 const choices = computed(() => life.value?.choices ?? [])
@@ -97,9 +97,9 @@ async function stay() {
 async function act() {
   const choice = currentChoice.value
   const text = draft.value.trim()
-  if (!choice || locked.value || away.value || (choice.prompt && !text)) return
+  if (!choice || locked.value || away.value || (choice.prompt && !choice.optional_text && !text)) return
   const action = { type: choice.type, ...(choice.target && { target: choice.target }),
-    ...(choice.prompt && { text }) } as LifeChoiceAction
+    ...(choice.prompt && text && { text }) } as LifeChoiceAction
   submitting.value = true
   awaitingChoice = choiceKey(choice)
   feedback.value = ''
@@ -145,7 +145,7 @@ async function act() {
                 {{ state.task ? '收起委托，留下陪我' : '留下陪我' }}
               </button>
             </template>
-            <button v-else class="primary" :disabled="locked || (!!selected.prompt && !draft.trim())">
+            <button v-else class="primary" :disabled="locked || (!!selected.prompt && !selected.optional_text && !draft.trim())">
               {{ submitting || confirming ? '正在确认…' : '让' + state.observation.self.name + '行动' }}
             </button>
           </form>

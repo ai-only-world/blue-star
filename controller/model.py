@@ -42,13 +42,13 @@ def validate_action(action, life_choices=()):
         # The same verb may have several targets with distinct input shapes.
         matches = [c for c in life_choices if c['type'] == kind and
                    c.get('target', '') == action.get('target', '') and
-                   bool(c.get('prompt')) == ('text' in action)]
+                   (c.get('optional_text') or bool(c.get('prompt')) == ('text' in action))]
         if not matches:
             raise DecisionError('行动或目标不在本轮感知范围内')
         fields = []
         if matches[0].get('target'):
             fields.append('target')
-        if matches[0].get('prompt'):
+        if matches[0].get('prompt') and 'text' in action:
             fields.append('text')
         text_limit = 2048
     if set(action) != {'type', *fields}:
@@ -146,10 +146,11 @@ def response_format(menu, life_choices=()):
         kind = c['type']
         if kind in ACTIONS:
             continue
-        key = (kind, bool(c.get('target')), bool(c.get('prompt')))
-        targets = shapes.setdefault(key, set())
-        if c.get('target'):
-            targets.add(c['target'])
+        text_shapes = (False, True) if c.get('optional_text') else (bool(c.get('prompt')),)
+        for written in text_shapes:
+            targets = shapes.setdefault((kind, bool(c.get('target')), written), set())
+            if c.get('target'):
+                targets.add(c['target'])
     for (kind, targeted, written), targets in shapes.items():
         props = {'type': {'type': 'string', 'enum': [kind]}}
         if targeted:

@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PetInstruction, Resident } from '@blue-star/world-sdk'
 import {useBottleBook} from './bottleBook'
 import Bottles from './Bottles.vue'
+import VisitRoom from './VisitRoom.vue'
+import MemoryShelf from './MemoryShelf.vue'
 import RiverLife from './RiverLife.vue'
 import KeepsakeMark from './KeepsakeMark.vue'
 import type { DesktopView } from './bridge'
@@ -15,6 +17,8 @@ let offReleaseNotes: (() => void) | undefined
 onMounted(() => { offReleaseNotes = api.releaseNotes(note => { releaseNotice.value = note }) })
 onUnmounted(() => offReleaseNotes?.())
 const page = ref<'home' | 'river' | 'bag' | 'journal' | 'bottles' | 'settings'>('home')
+const riverGroup = ref('')
+function openRiver(group: string) { riverGroup.value = group; page.value = 'river' }
 const tabs = [
   { id: 'home', text: '小窝' },
   { id: 'river', text: '河岸' },
@@ -36,7 +40,8 @@ const modelURL = ref(''),
   modelKey = ref('')
 const s = computed(() => props.view.state)
 const o = computed(() => s.value?.observation)
-const visibleTabs = computed(() => tabs.filter(tab => tab.id !== 'river' || o.value?.life))
+const deceased = computed(() => o.value?.survival.bodies[0]?.vital?.status === 'deceased')
+const visibleTabs = computed(() => deceased.value ? [] : tabs.filter(tab => tab.id !== 'river' || o.value?.life))
 const bottleIdentity=computed(()=>o.value&&props.view.paired?(props.view.world??'')+'|'+o.value.self.id:'')
 const {book:bottleBook,problem:bottleProblem,unread:bottleUnread,refresh:refreshBottles}=useBottleBook(bottleIdentity,computed(()=>page.value==='bottles'))
 const bag = computed(() => [
@@ -54,9 +59,19 @@ const last = computed(() => s.value?.journal.at(-1))
 const entries = computed(() => [...(s.value?.journal ?? [])].reverse())
 const status = computed(() => (props.view.offline ? '等待重连' : s.value ? activity(s.value) : '正在同步'))
 const body = computed(() => o.value?.survival.bodies[0])
+const inheritances = computed(() => o.value?.life?.entries.filter(e => e.kind === 'inheritance') ?? [])
+const highlightKey = computed(() => (props.view.world ?? '')+'|'+(o.value?.self.id ?? ''))
+const lastRead = ref(0)
+watch(highlightKey,key=>{lastRead.value = Number(localStorage.getItem('highlights:'+key) ?? 0)}, {immediate:true})
+const missed = computed(() => (s.value?.highlights ?? []).filter(e=>e.id>lastRead.value))
+function markRead() {
+  lastRead.value = Math.max(lastRead.value,...missed.value.map(e=>e.id))
+  localStorage.setItem('highlights:'+highlightKey.value,String(lastRead.value))
+}
 const taskDetail = computed(() => {
   const t = s.value?.task
   if (!t) return ''
+  if(t.kind==='rendezvous')return '沿河前往柳湾与朋友见面。'
   if(t.kind==='bottle_send')return '正在准备从这段河岸放流。'
   if(t.kind==='bottle_find')return '留意沿途搁浅的瓶子。'
   if (t.text) return t.text
@@ -194,12 +209,12 @@ function assign() {
     </div>
 
     <template v-else>
-      <nav v-if="page !== 'settings'" class="tabs" aria-label="居民手记">
+      <nav v-if="page !== 'settings' && visibleTabs.length" class="tabs" aria-label="居民手记">
         <button
           v-for="tab in visibleTabs"
           :key="tab.id"
           :aria-current="page === tab.id ? 'page' : undefined"
-          @click="page = tab.id"
+          @click="riverGroup='';page = tab.id"
         >
           {{ tab.text }}<small v-if="tab.id==='bottles'&&bottleUnread" aria-label="漂流瓶有新动静"> · {{bottleUnread}}</small>
         </button>
@@ -207,7 +222,7 @@ function assign() {
       <div class="pages">
         <template v-if="page === 'settings'">
           <h1>小窝设置</h1>
-          <fieldset>
+          <fieldset v-if="!deceased">
             <legend>毛色</legend>
             <div class="choices">
               <button
@@ -246,7 +261,7 @@ function assign() {
               @focus="($event.target as HTMLInputElement).select()"
             />
           </fieldset>
-          <details>
+          <details v-if="!deceased">
             <summary>自由委托的模型</summary>
             <p>保存后，这台电脑会将委托、近期记忆和居民感知发送给指定的模型服务。寻宝与送礼可直接运行。</p>
             <form @submit.prevent="saveModel">
@@ -282,6 +297,8 @@ function assign() {
           ><p>正在寻找{{ view.name }}…</p>
           <button class="secondary" @click="run(() => api.refresh())">重新连接</button></template
         >
+        <MemoryShelf v-else-if="deceased" :id="s.observation.self.id" :memorial="view.memorial" :locked="busy || !!view.offline"
+          @remember="i => run(()=>api.remember(i))" @successor="run(()=>api.successor())"/>
         <template v-else-if="page === 'home'">
           <section class="resident-card" :class="'coat-' + s.coat">
             <div class="resident-copy">
@@ -304,6 +321,20 @@ function assign() {
               ><i><em :style="{ width: value + '%' }"></em></i
             ></span>
           </div>
+          <section v-if="body?.vital" class="care-card" role="status">
+            <h2>需要照料</h2><p>还可应对 {{ 6-body.vital.rounds }} 个回合。两项饥渴指标都降到 90 以下就能脱险。</p>
+            <div class="home-actions"><button v-if="body.thirst >= 90" class="secondary" :disabled="busy" @click="run(()=>api.lifeAction({type:'drink'}))">喝口水</button>
+            <button v-for="food in (['berries','meat'] as const).filter(f => s!.observation.survival.packs[0].goods[f]>0)" :key="food" class="secondary" :disabled="busy" @click="send({kind:'feed',target:food})">喂一份{{ goods[food] }}</button>
+            <button class="secondary" :disabled="busy" @click="run(()=>api.lifeAction({type:'vital_help'}))">向伙伴求助</button></div>
+          </section>
+          <button v-if="o?.life?.choices.some(c=>['vital_water','vital_berries','vital_meat'].includes(c.type))" class="station-link" @click="openRiver('vital')">去照顾身边的伙伴 ↗</button>
+          <section v-for="heirloom in inheritances" :key="heirloom.id" class="last-entry">
+            <small>留给你的信物</small>
+            <h2>{{ heirloom.title }}</h2>
+            <p>{{ heirloom.text }}</p>
+            <button class="station-link" @click="openRiver('legacy')">查看这份托付 ↗</button>
+          </section>
+          <VisitRoom v-if="s.friends || s.visit || o?.life?.choices.some(c=>c.type==='legacy_words')" :state="s" :locked="!!(busy || view.offline || view.confirming)" @command="send" @workshop="openRiver('work')"/>
           <section class="plans">
             <h2>{{ s.task ? '进行中的委托' : '一起做点什么' }}</h2>
             <p v-if="s.task" class="task-text">{{ taskDetail }}</p>
@@ -343,6 +374,12 @@ function assign() {
               <small>小窝陈列</small><strong>{{ itemName(s.display, s) }}</strong>
             </div>
           </div>
+          <section v-if="missed.length" class="last-entry">
+            <small>上次看过以后</small>
+            <button v-for="e in missed" :key="e.id" class="news-entry" @click="run(()=>api.openRecord('event',String(e.id)))">第 {{e.day}} 天 · {{ e.actor_name }}{{ e.text }} ↗</button>
+            <button class="text-btn" @click="markRead">已读</button>
+          </section>
+          <button v-for="past in view.previous" :key="past.id" class="station-link" @click="run(()=>api.openRecord('resident',past.id))">翻阅{{ past.name }}的纪念册 ↗</button>
           <div v-if="last" class="last-entry">
             <small>最近的足迹</small>
             <p>{{ last.text }}</p>
@@ -355,6 +392,7 @@ function assign() {
         <RiverLife
           v-else-if="page === 'river'"
           :key="bottleIdentity"
+          :initial-group="riverGroup"
           :state="s"
           :offline="view.offline"
           :confirming="view.confirming"
@@ -394,6 +432,8 @@ function assign() {
                 喂它一份
               </button>
             </div>
+            <button v-if="o?.inventory.some(i=>i.id===selection)" class="station-link" @click="run(()=>api.openRecord('item',selection))">查看来历与师承 ↗</button>
+            <button v-if="o?.life?.choices.some(c=>c.type==='legacy_seal' && c.target?.endsWith('/'+selection))" class="station-link" @click="openRiver('legacy')">托付一件身后信物 ↗</button>
             <details v-if="s.keepsakes?.[selection]" :key="selection" class="item-story">
               <summary>问问它，这件东西怎么来的？</summary>
               <small>第 {{ s.keepsakes[selection].day }} 天</small>
@@ -434,3 +474,7 @@ function assign() {
     <div v-if="feedback || view.error" class="notice" role="status">{{ feedback || view.error }}</div>
   </main>
 </template>
+
+<style scoped>
+.care-card { margin-top:12px; padding:11px; background:#f1e4cf; border-left:3px solid #976d45; } .news-entry { display:block; padding:6px 0; text-align:left; border:0; background:none; color:var(--teal); font-size:13px; }
+</style>

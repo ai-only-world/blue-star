@@ -8,7 +8,7 @@ import TimelineComparison from './TimelineComparison.vue'
 import { kindLabels, lifeThreads, shelves, type Shelf } from './lifeIndex'
 
 const props = defineProps<{ locations: Location[]; residents: Resident[]; cursor?: number; day?: number; initialEntry: string | null }>()
-const emit = defineEmits<{ close: []; place: [id: string]; resident: [id: string]; narrating: [active: boolean] }>()
+const emit = defineEmits<{ close: []; place: [id: string]; resident: [id: string]; item: [id: string]; narrating: [active: boolean] }>()
 const dialog = ref<HTMLDialogElement>()
 const paper = ref<HTMLElement>()
 const shelf = shallowRef<Shelf>(shelves[0])
@@ -196,6 +196,7 @@ onBeforeUnmount(() => {
                 </div>
                 <p :class="{ 'oral-text': ['song','rumor'].includes(lead.kind) }">{{ lead.text }}</p>
                 <div class="life-context">
+                  <button v-if="lead.kind === 'craft'" @click="emit('item', lead.id)">物件来历与师承 ↗</button>
                   <button v-if="lead.actor" @click="emit('resident',lead.actor)"><HudIcon name="people"/>{{ person(lead.actor) }}</button>
                   <button v-if="lead.place" @click="emit('place',lead.place)"><HudIcon name="pin"/>{{ place(lead.place) }}</button>
                 </div>
@@ -211,6 +212,7 @@ onBeforeUnmount(() => {
                     <div class="life-node-head"><h5>{{ entry.title }}</h5><small v-if="entry.day">第 {{ entry.day }} 天</small></div>
                     <p :class="{ 'oral-text': ['story','song','rumor','interview'].includes(entry.kind) }">{{ entry.text }}</p>
                     <div class="life-context">
+                      <button v-if="entry.kind === 'craft'" @click="emit('item', entry.id)">物件来历与师承 ↗</button>
                       <button v-if="entry.kind === 'song' && voice" @click="toggle(entry)"><HudIcon :name="playing === entry.id ? 'pause' : 'play'"/>{{ playing === entry.id ? '停止收听' : '听这一版唱词' }}</button>
                       <small v-if="audioError === entry.id" role="status">朗读中断，可重新收听。</small>
                       <button v-if="entry.actor" @click="emit('resident',entry.actor)"><HudIcon name="people"/>{{ person(entry.actor) }}</button>

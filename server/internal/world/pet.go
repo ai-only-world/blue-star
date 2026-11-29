@@ -56,6 +56,9 @@ type petProfile struct {
 	holder                []byte
 }
 type PetState struct {
+	Visit      *DesktopVisit `json:"visit,omitempty"`
+	Friends    []Resident    `json:"friends,omitempty"`
+	Highlights []Event       `json:"highlights,omitempty"`
 	PetSave
 	Observation Observation `json:"observation"`
 	Revision    int64       `json:"revision"`
@@ -77,6 +80,13 @@ func loadPet(ctx context.Context, tx *sql.Tx, id string) (petProfile, error) {
 	return p, err
 }
 func (p *petProfile) store(ctx context.Context, tx *sql.Tx, id string) error {
+	var dead bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM resident_fates WHERE resident=? AND death IS NOT NULL)", id).Scan(&dead); err != nil {
+		return err
+	}
+	if dead {
+		p.Mode, p.Task, p.Display, p.holder, p.until, p.next = "stay", nil, "", nil, 0, 0
+	}
 	if p.Display != "" {
 		label, err := heldLabel(ctx, tx, id, p.Display)
 		if err != nil {
@@ -148,6 +158,21 @@ func (s *Store) PetState(ctx context.Context, token string) (PetState, error) {
 	}
 	now := s.now().UnixMilli()
 	state = PetState{PetSave: p.PetSave, Revision: p.revision, Observation: o, Runner: "free", WaitMS: max(0, p.next-now)}
+	state.Visit, err = currentVisit(ctx, tx, r.ID, token, now)
+	if err != nil {
+		return state, err
+	}
+	state.Friends, err = knownResidents(ctx, tx, r.ID)
+	if err != nil {
+		return state, err
+	}
+	for i := range state.Friends {
+		state.Friends[i].LocationID = ""
+	}
+	state.Highlights, err = residentHighlights(ctx, tx, r.ID, 4)
+	if err != nil {
+		return state, err
+	}
 	if p.until > now {
 		device := sha256.Sum256([]byte(token))
 		if bytes.Equal(device[:], p.holder) {
@@ -163,6 +188,7 @@ func (s *Store) PetState(ctx context.Context, token string) (PetState, error) {
 }
 
 type PetCommand struct {
+	Notice    int64  `json:"notice,omitempty"`
 	RequestID string `json:"request_id"`
 	Kind      string `json:"kind"`
 	Target    string `json:"target,omitempty"`
@@ -200,6 +226,9 @@ func (s *Store) CommandPet(ctx context.Context, token string, c PetCommand) erro
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return err
+	}
 	p, err := loadPet(ctx, tx, r.ID)
 	if err != nil {
 		return err
@@ -210,6 +239,10 @@ func (s *Store) CommandPet(ctx context.Context, token string, c PetCommand) erro
 	}
 	day := o.Survival.Clock.Day
 	switch c.Kind {
+	case "visit_knock", "visit_open", "visit_end", "visit_greet", "visit_meet", "visit_show", "visit_give":
+		if err = s.visitCommand(ctx, tx, r, token, &p, c); err != nil {
+			return err
+		}
 	case "outing", "gift", "errand", "bottle_send", "bottle_find":
 		if p.Task != nil {
 			return conflict("还有一件委托在进行。可先选择「留下陪我」结束它。")
@@ -235,7 +268,7 @@ func (s *Store) CommandPet(ctx context.Context, token string, c PetCommand) erro
 				return invalid("请选择收礼的居民。")
 			}
 			var name string
-			err = tx.QueryRowContext(ctx, "SELECT name FROM residents WHERE id=?", c.Recipient).Scan(&name)
+			err = tx.QueryRowContext(ctx, "SELECT name FROM living_residents WHERE id=?", c.Recipient).Scan(&name)
 			if errors.Is(err, sql.ErrNoRows) {
 				return invalid("找不到这位收礼人。")
 			}
@@ -266,11 +299,11 @@ func (s *Store) CommandPet(ctx context.Context, token string, c PetCommand) erro
 		if p.Task != nil {
 			return conflict("请先结束当前委托。")
 		}
-		action := Action{RequestID: "pet:bottle:" + c.RequestID, Type: c.Kind, Target: c.Target, Text: c.Text}
+		action := Action{Notice: c.Notice, RequestID: "pet:bottle:" + c.RequestID, Type: c.Kind, Target: c.Target, Text: c.Text}
 		if err = validateBottle(action); err != nil {
 			return err
 		}
-		e, err := s.bottleAction(ctx, tx, r, action)
+		e, err := s.actAs(ctx, tx, r, action, true)
 		if err != nil {
 			return err
 		}
@@ -279,14 +312,19 @@ func (s *Store) CommandPet(ctx context.Context, token string, c PetCommand) erro
 		if c.Target != "berries" && c.Target != "meat" {
 			return invalid("可喂食浆果或肉。")
 		}
-		if p.Task != nil && p.Task.Item == c.Target && o.Survival.Packs[0].Goods[c.Target] <= 1 {
+		lastReserved := p.Task != nil && p.Task.Item == c.Target && o.Survival.Packs[0].Goods[c.Target] == 1
+		if lastReserved && o.Survival.Bodies[0].Vital == nil {
 			return conflict("最后一份已留给这次委托。")
 		}
-		event, err := s.actAs(ctx, tx, r, Action{RequestID: "pet:feed:" + c.RequestID, Type: "eat", Target: c.Target}, true)
+		event, err := s.actAs(ctx, tx, r, Action{Notice: c.Notice, RequestID: "pet:feed:" + c.RequestID, Type: "eat", Target: c.Target}, true)
 		if err != nil {
 			return err
 		}
 		p.record("eat", event.Text, event.Day, event.ID)
+		if lastReserved {
+			p.Task = nil
+			p.record("cancel", "原先留下的口粮已经吃下，收起了这次委托。", day, event.ID)
+		}
 	case "display":
 		if c.Target != "" && !owns(o, c.Target) {
 			return conflict("只能摆出自己背包里的物品。")

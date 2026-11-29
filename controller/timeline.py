@@ -168,7 +168,7 @@ def run_lane(resident, args, stop, finished, deadline):
             print(json.dumps({'timeline': resident.reference, 'lane': resident.lane,
                               'resident_id': resident.resident_id, 'turn': count,
                               'result': result}, ensure_ascii=False), flush=True)
-            if finished:
+            if finished or result.get('type') == 'vital_death':
                 return True
             last_ok, failures = True, 0
         except TimelineFinished:

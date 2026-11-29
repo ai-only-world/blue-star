@@ -1,7 +1,7 @@
 import type { Resident, WorldEvent } from './index.ts'
 
 type LifeDomain = 'work' | 'game' | 'shop' | 'trip' | 'swapday' | 'gift' | 'riddle' | 'letter'
-  | 'story' | 'rumor' | 'song' | 'radio'
+  | 'story' | 'rumor' | 'song' | 'radio' | 'legacy' | 'vital'
 export type LifeActionType = `${LifeDomain}_${string}`
 
 export interface LifeIntent {
@@ -22,6 +22,7 @@ export interface LifeChoice {
   target?: string
   label: string
   prompt?: string
+  optional_text?: boolean
   example?: string
 }
 

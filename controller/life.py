@@ -38,12 +38,12 @@ RESPONSES = {
     'game_move', 'game_accept', 'work_teach', 'radio_answer', 'trip_accept',
     'trip_agree', 'trip_arrive', 'trip_wait', 'move', 'swapday_accept', 'swapday_report',
     'shop_accept', 'shop_serve', 'shop_repay', 'gift_join', 'gift_open',
-    'radio_publish',
+    'radio_publish', 'legacy_claim',
 }
 CREATE = {
     'work_make', 'game_publish', 'trip_invite', 'shop_invite', 'swapday_invite',
     'riddle_hide', 'gift_prepare', 'letter_seal', 'song_start', 'rumor_start',
-    'radio_ask', 'game_variant',
+    'radio_ask', 'game_variant', 'legacy_seal',
 }
 PARTICIPATE = {
     'work_ask', 'work_test', 'work_widen', 'work_reproduce', 'work_unload',

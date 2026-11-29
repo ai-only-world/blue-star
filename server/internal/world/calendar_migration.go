@@ -13,7 +13,10 @@ func (s *Store) adoptHourlyDays(tx *sql.Tx, now time.Time) error {
 	newTick := s.clockAt(now).Tick
 	if _, err := tx.Exec(`UPDATE vitals SET
 		hunger=min(100,hunger+2*max(0,?1-updated_tick)), thirst=min(100,thirst+3*max(0,?1-updated_tick)),
-		energy=max(0,energy-max(0,?1-updated_tick)), updated_tick=?2`, oldTick, newTick); err != nil {
+		energy=max(0,energy-max(0,?1-updated_tick)), updated_tick=?2 WHERE resident_id IN(SELECT id FROM living_residents)`, oldTick, newTick); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE resident_fates SET last_tick=min(?,last_tick*?/?) WHERE last_tick>=0 AND death IS NULL", newTick, oldRate, s.daySeconds); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE resource_patches SET available=min(capacity,available+

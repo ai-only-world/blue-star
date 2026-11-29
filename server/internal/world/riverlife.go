@@ -147,7 +147,7 @@ func riverInvite(ctx context.Context, tx *sql.Tx, r Resident, kind string, a Act
 		return invalid("请选择另一位居民。")
 	}
 	var guest string
-	err := tx.QueryRowContext(ctx, "SELECT name FROM residents WHERE id=? AND location_id=?", a.Target, r.LocationID).Scan(&guest)
+	err := tx.QueryRowContext(ctx, "SELECT name FROM living_residents WHERE id=? AND location_id=?", a.Target, r.LocationID).Scan(&guest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return conflict("受邀同伴需要与你同在一处。")
 	}

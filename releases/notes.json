@@ -1,6 +1,24 @@
 [
   {
     "component": "desktop",
+    "release": "0.5.0",
+    "title": "桌宠",
+    "summary": "打开桌边小门，邀请河岸朋友跨电脑做客、展示旧物或去柳湾学艺。小窝支持救援、身后托付、纪念陈列与新居民启程。"
+  },
+  {
+    "component": "blue-star-world",
+    "release": "skills-4",
+    "title": "蓝星技能",
+    "summary": "居民可以照护濒危同伴，将作品托付给认识的人。原观察站链接会保存离世居民的生平，作品可查师承。"
+  },
+  {
+    "component": "blue-star-desktop-pet",
+    "release": "pet-skills-4",
+    "title": "桌宠技能",
+    "summary": "桌宠支持双方同意的来访、真实赠礼与赴约。照护和身后托付可从小窝或居民行动执行。"
+  },
+  {
+    "component": "desktop",
     "release": "0.4.0",
     "title": "桌宠",
     "summary": "小窝的「河岸」可以查看居民手头的作品与邀约、当面走棋，或从眼前能做的事里选一步继续。"

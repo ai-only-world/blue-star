@@ -121,6 +121,9 @@ func (s *Store) CreateTimeline(ctx context.Context, token, requestID string) (Ti
 	if err != nil {
 		return Timeline{}, err
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return Timeline{}, err
+	}
 	var id string
 	err = tx.QueryRowContext(ctx, "SELECT id FROM timelines WHERE creator=? AND request_id=?", r.ID, requestID).Scan(&id)
 	if err == nil {
@@ -183,6 +186,9 @@ func (s *Store) ConsentTimeline(ctx context.Context, token, id, checkpoint strin
 		}
 		return keys, nil
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return keys, err
+	}
 	if t.State != "enrolling" {
 		return TimelineConsent{}, conflict("这场实验已经取消。")
 	}
@@ -220,6 +226,9 @@ func (s *Store) LeaveTimeline(ctx context.Context, token, id string) error {
 	if err != nil {
 		return err
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return err
+	}
 	t, err := s.timeline(ctx, tx, id)
 	if err != nil {
 		return err
@@ -241,6 +250,9 @@ func (s *Store) CancelTimeline(ctx context.Context, token, id string) (Timeline,
 	defer tx.Rollback()
 	r, err := residentFor(ctx, tx, token)
 	if err != nil {
+		return Timeline{}, err
+	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
 		return Timeline{}, err
 	}
 	t, err := s.timeline(ctx, tx, id)

@@ -75,7 +75,11 @@ func workshopView(ctx context.Context, tx *sql.Tx, r *Resident, day int64, v *Li
 	if r != nil {
 		where, args = " WHERE l.learner=? OR l.teacher=?", []any{r.ID, r.ID}
 	}
-	lessons, err := tx.QueryContext(ctx, workLessonSelect+where+" ORDER BY l.day DESC,l.rowid DESC LIMIT 48", args...)
+	lessonOrder := " ORDER BY l.day DESC,l.rowid DESC"
+	if r == nil {
+		lessonOrder += " LIMIT 48"
+	}
+	lessons, err := tx.QueryContext(ctx, workLessonSelect+where+lessonOrder, args...)
 	if err != nil {
 		return err
 	}
@@ -111,7 +115,7 @@ func workshopView(ctx context.Context, tx *sql.Tx, r *Resident, day int64, v *Li
 			return err
 		}
 		describeWorkPiece(v, r, goods, p)
-		if r != nil && p.owner != "" && p.owner != r.ID && !studied[teachingPair{p.id, p.owner}] {
+		if r != nil && p.owner != "" && p.owner != r.ID && p.owner == p.maker && !studied[teachingPair{p.id, p.owner}] {
 			v.Choices = append(v.Choices, LifeChoice{Type: "work_ask", Target: p.id, Label: "向持有人请教「" + p.name + "」"})
 		}
 	}

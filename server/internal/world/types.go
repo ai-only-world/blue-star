@@ -30,6 +30,7 @@ type SceneItem struct {
 }
 
 type Action struct {
+	Notice    int64  `json:"notice,omitempty"`
 	RequestID string `json:"request_id"`
 	Type      string `json:"type"`
 	Target    string `json:"target,omitempty"`

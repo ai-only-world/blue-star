@@ -65,7 +65,7 @@ def request(url, method, token, body=None, timeout=10):
             detail = {}
         # Only world rule errors are suitable for recording in resident memory.
         code = str(detail.get('code', 'http'))
-        message = str(detail['message'])[:320] if code in {'conflict', 'invalid'} and 'message' in detail else f'HTTP {e.code}'
+        message = str(detail['message'])[:320] if code in {'conflict', 'invalid', 'deceased'} and 'message' in detail else f'HTTP {e.code}'
         raise HTTPProblem(e.code, code, message) from e
 
 
@@ -192,9 +192,9 @@ class Resident:
             event = self.api('actions', 'POST', pending['action'])
             result = {k: event[k] for k in ('id', 'type', 'text', 'target', 'location_id', 'day') if k in event}
         except HTTPProblem as e:
-            if e.status not in (400, 409):
+            if e.status not in (400, 409, 410):
                 raise
-            result = {'type': pending['action']['type'], 'error': e.code, 'text': str(e)}
+            result = {'type': 'vital_death' if e.code == 'deceased' else pending['action']['type'], 'error': e.code, 'text': str(e)}
         self.state['memory'] = dict(pending['memory'], last_result=result)
         self.state['cursor'] = pending['cursor']
         self.state['pending'] = None
@@ -216,10 +216,18 @@ class Resident:
             observation['heard'] = observation['heard'][:8]
             observation['cursor'] = observation['heard'][-1]['id']
             observation['has_more'] = True
+        bodies = observation['survival'].get('bodies') or []
+        vital = (bodies[0].get('vital') or {}) if bodies else {}
+        if vital.get('status') == 'deceased':
+            return {'type': 'vital_death', 'text': '居民已离世，生平可在原观察站链接查阅。'}
         clock = observation['survival']['clock']
         self.hour_seconds = max(0.25, min(90, clock['day_seconds'] / 24))
         action, memory = self.decide(self.profile, observation, self.state['memory'])
         validate_action(action, (observation.get('life') or {}).get('choices', []))
+        if action is None and vital.get('status') == 'critical':
+            action = {'type': 'vital_wait'}
+        if action is not None and vital.get('notice'):
+            action = dict(action, notice=vital['notice'])
         if action is None:
             self.state.update(cursor=observation['cursor'], memory=memory)
             self.persist()
@@ -244,6 +252,8 @@ def run_one(args, name, token_path, decide, stop):
                     last_ok, errors = True, 0
                     print(json.dumps({'name': state['name'], 'resident_id': resident.resident_id,
                                       'turn': count, 'result': result}, ensure_ascii=False), flush=True)
+                    if result.get('type') == 'vital_death':
+                        return True
                 except (HTTPProblem, OSError, http.client.HTTPException, ValueError, KeyError) as e:
                     errors += 1
                     last_ok = False

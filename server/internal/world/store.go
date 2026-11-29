@@ -113,6 +113,9 @@ func (s *Store) init() error {
 	if err = upgradeRiverSwaps(tx); err != nil {
 		return fmt.Errorf("upgrading resident shifts: %w", err)
 	}
+	if err = initMortality(tx); err != nil {
+		return err
+	}
 	if err = s.initSurvival(tx); err != nil {
 		return fmt.Errorf("initializing survival: %w", err)
 	}
@@ -199,6 +202,9 @@ func (s *Store) Join(ctx context.Context, token, name string) (Resident, error) 
 	placeName := s.rules.byID[r.LocationID].Name
 	e := Event{Day: clock.Day, Type: "join", ActorID: r.ID, ActorName: r.Name, LocationID: r.LocationID, Text: "来到" + placeName + "。"}
 	if err = s.insertEvent(ctx, tx, &e, nil, at); err != nil {
+		return r, err
+	}
+	if err = recordEncounters(ctx, tx, e); err != nil {
 		return r, err
 	}
 	return r, tx.Commit()

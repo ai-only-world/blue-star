@@ -1,4 +1,4 @@
-import type { BottleBook, Complaint, LifeChoiceAction, ServiceState, PetInstruction, PetState, WorldEvent } from '@blue-star/world-sdk'
+import type { Biography, Item, Resident, BottleBook, Complaint, LifeChoiceAction, ServiceState, PetInstruction, PetState, WorldEvent } from '@blue-star/world-sdk'
 
 export interface ModelSettings {
   url: string
@@ -14,6 +14,8 @@ export interface DesktopView {
   offline?: boolean
   confirming?: boolean
   lifeReceipt?: WorldEvent
+  previous?: Resident[]
+  memorial?: Item
   model: { url: string; name: string; hasKey: boolean }
 }
 export interface PetBridge {
@@ -27,6 +29,10 @@ export interface PetBridge {
   bottles(): Promise<BottleBook>
   reports(): Promise<Pick<ServiceState,'reports'>>
   complaint(input:Complaint):Promise<void>
+  biography(id: string): Promise<Biography>
+  remember(item: Item): Promise<void>
+  successor(): Promise<void>
+  openRecord(kind: 'item' | 'event' | 'resident', id: string): Promise<void>
   refresh(): Promise<void>
   model(config: ModelSettings): Promise<void>
   releaseDevice(): Promise<void>

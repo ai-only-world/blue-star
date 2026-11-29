@@ -56,6 +56,9 @@ func registerPet(store *world.Store, register func(string, string, bool, endpoin
 		}
 		return nil, store.UnpairPet(r.Context(), token)
 	})
+	register("/api/pet/visit/pulse", http.MethodPost, false, petWrite(func(ctx context.Context, token string, v struct {
+		ID string `json:"id"`
+	}) error { return store.PulseVisit(ctx, token, v.ID) }))
 	register("/api/pet/commands", http.MethodPost, false, petWrite(store.CommandPet))
 	register("/api/pet/life/actions", http.MethodPost, false, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		token, err := bearer(r)

@@ -10,7 +10,15 @@ export interface WorldClock {
   elapsed_ms?: number
 }
 
+export interface VitalState {
+  status: 'critical' | 'deceased'
+  notice?: number
+  rounds: number
+  death?: number
+}
+
 export interface Body {
+  vital?: VitalState
   resident_id: string
   hunger: number
   thirst: number

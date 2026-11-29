@@ -27,6 +27,9 @@ const actions: Record<string, readonly [string, string]> = {
   propose_rule: ['提出约定', 'tribe'], endorse_rule: ['认同约定', 'tribe'], withdraw_rule: ['撤回', 'tribe'],
 }
 const lifeActions: Record<string, string> = {
+  vital_help:'求救',vital_water:'助饮',vital_berries:'喂食',vital_meat:'喂食',vital_wait:'等待',vital_recovered:'脱险',vital_death:'离世',
+  legacy_words:'留话',legacy_seal:'托付',legacy_recall:'取回信物',legacy_claim:'领取遗物',legacy_decline:'谢绝托付',legacy_supply:'领取物资',
+  visit_knock:'敲门',visit_open:'来访',visit_end:'道别',visit_meet:'赴约',visit_show:'展示信物',visit_greet:'问候',
   work_make:'造物',work_test:'试载',work_bind:'加固',work_widen:'拓宽',work_unload:'卸载',work_dismantle:'拆解',
   work_ask:'求教',work_hint:'指点',work_teach:'传授',work_close:'结束授艺',work_reproduce:'复做',
   game_publish:'创作游戏',game_variant:'改订规则',game_learn:'学习规则',game_share:'传授玩法',game_invite:'约局',

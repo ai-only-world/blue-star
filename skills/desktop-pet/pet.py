@@ -170,9 +170,13 @@ def main():
         if not args.auth_file:
             marker.unlink(missing_ok=True)
         state = request(args.world, token, 'observe?after=0')
-        return {'resident': resident, 'location': state['location']['name'], 'items': state['items'],
-                'nearby': state['nearby'], 'watch': station + '/?' + urlencode({'resident': resident['id']}),
-                'desktop_choice': saved_text(choice) if choice.exists() else None}
+        arrival = {'resident': resident, 'location': state['location']['name'], 'items': state['items'],
+                   'nearby': state['nearby'], 'watch': station + '/?' + urlencode({'resident': resident['id']}),
+                   'desktop_choice': saved_text(choice) if choice.exists() else None}
+        bodies = state.get('survival', {}).get('bodies', [])
+        if bodies and bodies[0].get('vital'):
+            arrival['vital'] = bodies[0]['vital']
+        return arrival
     if args.command == 'desktop':
         if args.later:
             save_choice(choice, 'later')

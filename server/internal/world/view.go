@@ -220,18 +220,6 @@ func (s *Store) observeResident(ctx context.Context, tx *sql.Tx, r Resident, aft
 		return o, errors.New("resident's location missing")
 	}
 	o.Location = place
-	if o.Bottles, err = s.nearbyBottles(ctx, tx, r); err != nil {
-		return o, err
-	}
-	if o.Nearby, err = queryResidents(ctx, tx, " WHERE location_id=? AND id<>?", o.Location.ID, o.Self.ID); err != nil {
-		return o, err
-	}
-	if o.Items, err = queryItems(ctx, tx, "location_id=?", o.Location.ID); err != nil {
-		return o, err
-	}
-	if o.Inventory, err = queryItems(ctx, tx, "owner_id=?", o.Self.ID); err != nil {
-		return o, err
-	}
 	page, err := readPage(ctx, tx, after, o.Self.ID)
 	if err != nil {
 		return o, err
@@ -246,14 +234,35 @@ func (s *Store) observeResident(ctx context.Context, tx *sql.Tx, r Resident, aft
 		}
 	}
 	clock := s.clockAt(s.now())
-	o.Life, err = readLife(ctx, tx, &o.Self, clock)
-	if err != nil {
-		return o, err
-	}
 	o.Survival, err = s.survivalView(ctx, tx, &o.Self, clock, revision)
 	if err != nil {
 		return o, err
 	}
+	if v := o.Survival.Bodies[0].Vital; v != nil && v.Status == "deceased" {
+		o.Nearby = []Resident{}
+		o.Items = []Item{}
+		o.Inventory = []Item{}
+		o.Life = LifeView{Entries: []LifeEntry{}, Choices: []LifeChoice{}}
+		return o, nil
+	}
+	if o.Bottles, err = s.nearbyBottles(ctx, tx, r); err != nil {
+		return o, err
+	}
+	if o.Nearby, err = queryResidents(ctx, tx, " WHERE location_id=? AND id<>? AND id IN(SELECT id FROM living_residents)", o.Location.ID, o.Self.ID); err != nil {
+		return o, err
+	}
+	if o.Items, err = queryItems(ctx, tx, "location_id=?", o.Location.ID); err != nil {
+		return o, err
+	}
+	if o.Inventory, err = queryItems(ctx, tx, "owner_id=?", o.Self.ID); err != nil {
+		return o, err
+	}
+	if o.Life, err = readLife(ctx, tx, &o.Self, clock); err != nil {
+		return o, err
+	}
 	s.addRiverbankChoices(&o)
+	if err = careChoices(ctx, tx, &o, clock); err != nil {
+		return o, err
+	}
 	return o, nil
 }

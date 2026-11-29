@@ -106,6 +106,9 @@ func (s *Store) StartTimeline(ctx context.Context, token, id string) (Timeline, 
 	if err != nil {
 		return Timeline{}, err
 	}
+	if err = requireLiving(ctx, tx, r.ID); err != nil {
+		return Timeline{}, err
+	}
 	t, err := s.timeline(ctx, tx, id)
 	if err != nil {
 		return t, err
@@ -224,7 +227,7 @@ func prepareLane(ctx context.Context, branch *Store, t Timeline, lane string, me
 	if _, err = tx.ExecContext(ctx, `PRAGMA secure_delete=ON;
 		DELETE FROM timeline_positions; DELETE FROM timeline_history; DELETE FROM timeline_turns;
 		DELETE FROM timeline_members; DELETE FROM timelines;
-		DELETE FROM pet_pairings; DELETE FROM pet_devices; DELETE FROM pet_receipts; DELETE FROM pet_profiles;
+		DELETE FROM desktop_visits; DELETE FROM pet_pairings; DELETE FROM pet_devices; DELETE FROM pet_receipts; DELETE FROM pet_profiles;
 		UPDATE operations_world SET identity=lower(hex(randomblob(16)));
 		UPDATE residents SET token_hash=randomblob(32);`); err != nil {
 		return err

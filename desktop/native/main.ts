@@ -24,6 +24,8 @@ let pet: BrowserWindow, den: BrowserWindow, tray: Tray, runtime: Companion
 let quitting = false
 let dragging: { cursor: Point; start: Point } | undefined
 let clickThrough = false
+let beforeVisit: Point | undefined
+let lastKnock = ''
 const indexFile = join(__dirname, '../index.html')
 const petWidth = 224,
   petHeight = 214
@@ -206,6 +208,10 @@ function handlers() {
   ipcMain.handle('pet:bottles', () => runtime.bottles())
   ipcMain.handle('pet:reports', () => runtime.reports())
   ipcMain.handle('pet:complaint', (_event,input) => runtime.complaint(input))
+  ipcMain.handle('pet:biography', (_event,id: string) => runtime.biography(id))
+  ipcMain.handle('pet:remember', (_event,item) => runtime.remember(item))
+  ipcMain.handle('pet:successor', () => runtime.successor())
+  ipcMain.handle('pet:record', (_event,kind: 'item'|'event'|'resident',id: string) => shell.openExternal(runtime.recordLink(kind,id)))
   ipcMain.handle('pet:refresh', () => runtime.refresh())
   ipcMain.handle('pet:station', (_event, place?: string) => shell.openExternal(runtime.station(place)))
   ipcMain.handle('pet:copy', (_event, value: string) => clipboard.writeText(value))
@@ -267,6 +273,24 @@ if (!app.requestSingleInstanceLock()) {
       else if (process.defaultApp && process.platform === 'win32')
         app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(process.argv[1])])
       runtime = new Companion(join(app.getPath('userData'), 'companion.bin'), (value) => {
+        const visit = value.state?.visit
+        if (pet && !pet.isDestroyed()) {
+          if (visit?.here && !beforeVisit) {
+            const b = pet.getBounds()
+            beforeVisit = { x: b.x, y: b.y }
+            const area = screen.getDisplayMatching(b).workArea
+            const guest = visit.guest.id === value.state?.observation.self.id
+            pet.setPosition(guest ? area.x + area.width - petWidth : area.x, b.y)
+          } else if (!visit?.here && beforeVisit) {
+            const pos = within(beforeVisit, screen.getDisplayNearestPoint(beforeVisit).workArea, petWidth, petHeight)
+            pet.setPosition(pos.x, pos.y)
+            beforeVisit = undefined
+          }
+          if (visit?.here && visit.phase === 'knocking' && visit.host.id === value.state?.observation.self.id && lastKnock !== visit.id) {
+            lastKnock = visit.id
+            shell.beep()
+          }
+        }
         for (const w of [pet, den]) if (w && !w.isDestroyed()) w.webContents.send('pet:update', value)
       })
       handlers()

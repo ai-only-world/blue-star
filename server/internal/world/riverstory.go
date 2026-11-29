@@ -141,7 +141,7 @@ func riverstoryAction(ctx context.Context, tx *sql.Tx, r Resident, a Action, e *
 	case "radio_ask":
 		limit = 96
 		var nearby bool
-		err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM residents WHERE id=? AND id<>? AND location_id=?)",
+		err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM living_residents WHERE id=? AND id<>? AND location_id=?)",
 			a.Target, r.ID, r.LocationID).Scan(&nearby)
 		if err != nil {
 			return err
@@ -156,7 +156,7 @@ func riverstoryAction(ctx context.Context, tx *sql.Tx, r Resident, a Action, e *
 			return err
 		}
 		var open bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events q JOIN residents host ON host.id=q.actor_id
+		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events q JOIN living_residents host ON host.id=q.actor_id
 			JOIN survival_events receipt ON receipt.event_id=q.id WHERE q.id=? AND q.kind='radio_ask'
 			AND q.target=? AND q.location_id=? AND host.location_id=q.location_id AND receipt.day=?
 			AND NOT EXISTS(SELECT 1 FROM river_stories s WHERE s.source_id=q.id AND s.form='interview'))`,
@@ -269,7 +269,7 @@ func riverstoryAfter(ctx context.Context, tx *sql.Tx, r Resident, a Action, e Ev
 	switch form {
 	case "rumor", "song", "interview":
 		_, err = tx.ExecContext(ctx, `INSERT INTO heard(resident_id,event_id)
-			SELECT id,? FROM residents WHERE location_id=? AND id<>?`, e.ID, r.LocationID, r.ID)
+			SELECT id,? FROM living_residents WHERE location_id=? AND id<>?`, e.ID, r.LocationID, r.ID)
 	}
 	return err
 }

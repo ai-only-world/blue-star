@@ -38,7 +38,7 @@ const siteRows = computed(() => locations.value.map(place => ({
   camp: survival.value?.camps.find(c => c.location_id === place.id),
 })))
 const placeName = (id: string) => locations.value.find(p => p.id === id)?.name ?? id
-const locationCount = (id: string) => residents.value.filter(r => r.location_id === id).length
+const locationCount = (id: string) => residents.value.filter(r => r.location_id === id && bodyById.value.get(r.id)?.vital?.status !== 'deceased').length
 const inventory = (id: string) => packContents(
   survival.value?.packs.find(p => p.resident_id === id)?.goods,
   (props.world?.items ?? []).filter(i => i.owner_id === id).map(i => i.name),
@@ -169,7 +169,7 @@ function backdrop(e: MouseEvent) {
       <template v-else-if="panel === 'residents'">
         <p v-if="!residents.length" class="drawer-empty">第一位居民尚未抵达。</p>
         <article v-for="r in residents" :key="r.id" class="resident-folio">
-        <button class="drawer-row" :aria-label="'跟随' + r.name" @click="emit('resident',r.id)">
+        <button class="drawer-row" :aria-label="(bodyById.get(r.id)?.vital?.status === 'deceased' ? '打开纪念册' : '跟随') + r.name" @click="emit('resident',r.id)">
           <span class="row-mark" :class="{'is-active':activeResident === r.id}">{{r.name.slice(0,1)}}</span>
           <span class="row-label"><strong>{{r.name}}</strong><small>{{placeName(r.location_id)}}<template v-if="tribeName(r.id)"> · {{ tribeName(r.id) }}</template></small></span>
           <HudIcon class="row-arrow" name="arrow"/>

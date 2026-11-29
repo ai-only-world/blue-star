@@ -82,7 +82,7 @@ func keepsakeNeighbor(ctx context.Context, tx *sql.Tx, r Resident, target string
 		return invalid("请选择身边另一位居民。")
 	}
 	var present bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM residents WHERE id=? AND location_id=?)", target, r.LocationID).Scan(&present)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM living_residents WHERE id=? AND location_id=?)", target, r.LocationID).Scan(&present)
 	if err == nil && !present {
 		return conflict("这位居民不在身边。")
 	}

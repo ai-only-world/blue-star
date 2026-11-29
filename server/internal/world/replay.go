@@ -46,7 +46,7 @@ func residentsAt(ctx context.Context, tx *sql.Tx, cursor int64) ([]Resident, err
 		(SELECT p.location_id FROM events p WHERE p.actor_id = birth.actor_id
 		 AND p.kind IN ('join','move') AND p.id <= ? ORDER BY p.id DESC LIMIT 1)
 		FROM events birth JOIN residents r ON r.id = birth.actor_id
-		WHERE birth.kind = 'join' AND birth.id <= ? ORDER BY birth.id`, cursor, cursor)
+		WHERE birth.kind = 'join' AND birth.id <= ? AND NOT EXISTS(SELECT 1 FROM resident_fates f WHERE f.resident=r.id AND f.death<=?) ORDER BY birth.id`, cursor, cursor, cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +186,7 @@ func (s *Store) FirstEncounter(ctx context.Context) (*FirstEncounterClip, error)
 	}
 	for _, event := range clip.Events {
 		switch event.Type {
-		case "gift_add", "gift_open", "riddle_hide", "riddle_solve", "letter_seal", "letter_interpret":
+		case "gift_add", "gift_open", "riddle_hide", "riddle_solve", "letter_seal", "letter_interpret", "legacy_seal", "legacy_recall", "legacy_claim", "vital_death":
 			frame, err := s.itemsAt(ctx, tx, event.ID)
 			if err != nil {
 				return nil, err

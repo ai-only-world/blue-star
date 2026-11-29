@@ -9,6 +9,7 @@ import ArchiveDrawer from './components/ArchiveDrawer.vue'
 import ChronicleReader from './components/ChronicleReader.vue'
 import RiverLifeReader from './components/RiverLifeReader.vue'
 import ResidentInvite from './components/ResidentInvite.vue'
+import BiographyReader from './components/BiographyReader.vue'
 import BodyMeters from './components/BodyMeters.vue'
 import { actionLabel, chronicleTitle, packContents, type Panel } from './components/survivalLabels'
 
@@ -35,6 +36,19 @@ const locations = computed(() => world.value?.locations ?? [])
 const residents = computed(() => world.value?.residents ?? [])
 const items = computed(() => world.value?.items ?? [])
 const subject = computed(() => residents.value.find(r => r.id === selectedResident.value))
+type ArchiveRef = { kind: 'resident' | 'item' | 'event'; id: string }
+const params = new URL(location.href).searchParams
+const initialRecord = (['item','event','bio'] as const).find(k => params.get(k))
+const record = ref<ArchiveRef | null>(initialRecord ? { kind: initialRecord === 'bio' ? 'resident' : initialRecord, id: params.get(initialRecord)! } : null)
+const departed = computed(() => new Set(survival.value?.bodies.filter(b => b.vital?.status === 'deceased').map(b => b.resident_id)))
+const living = computed(() => residents.value.filter(r => !departed.value.has(r.id)))
+watch([selectedResident, () => body.value?.vital?.death], ([id,death]) => {
+  if (id && death && !record.value) record.value = { kind: 'resident', id }
+}, { immediate:true })
+function closeRecord() {
+  record.value = null
+  for (const key of ['item','event','bio']) updateQuery(key,null)
+}
 const missingResident = computed(() => !replay.value && status.value === 'ready'
   && selectedResident.value !== null && !subject.value)
 const focalSite = computed(() => {
@@ -45,6 +59,7 @@ const focalSite = computed(() => {
 const heading = computed(() => subject.value?.name || (!overview.value && focalSite.value?.name) || '初始河谷')
 const caption = computed(() => {
   if (subject.value) {
+    if (departed.value.has(subject.value.id)) return '已离世 · '+(focalSite.value?.name ?? '')
     const carried = items.value.filter(i => i.owner_id === subject.value!.id).map(i => i.name)
     const goods = survival.value?.packs.find(p => p.resident_id === subject.value!.id)?.goods
     const contents = packContents(goods, carried)
@@ -75,6 +90,11 @@ function closeLife() {
   lifeEntry.value = null
   updateQuery('life', null)
 }
+function openItem(id: string) {
+  closeLife()
+  record.value = { kind: 'item', id }
+  updateQuery('item', id)
+}
 function clearFocus() {
   selectedPlace.value = null; followResident(null)
   if (!replay.value) updateQuery('place', null)
@@ -85,6 +105,7 @@ function pickPlace(id: string) {
   if (!replay.value) updateQuery('place', id)
 }
 function pickResident(id: string) {
+  if (departed.value.has(id)) record.value={kind:'resident',id}
   if (lifeOpen.value) closeLife()
   followResident(id); selectedPlace.value = null; overview.value = false; panel.value = null
   if (!replay.value) updateQuery('place', null)
@@ -118,7 +139,7 @@ watch(mode, () => {
 <template>
   <main class="observatory">
     <div class="stage" role="region" aria-label="初始河谷三维场景">
-      <WorldScene ref="scene" :locations="locations" :residents="residents" :items="items" :event="event" :survival="survival"
+      <WorldScene ref="scene" :locations="locations" :residents="living" :items="items" :event="event" :survival="survival"
         :selected-location-id="selectedPlace" :selected-resident-id="subject?.id"
         :camera-mode="overview ? 'overview' : 'follow'" :transition="transition" :paused="replay && !playing" :scene-epoch="mode + '-' + seekEpoch"
         @select-location="pickPlace" @select-resident="pickResident" @ready="unavailable = false" @unavailable="unavailable = true" />
@@ -153,6 +174,7 @@ watch(mode, () => {
         <p class="scene-description">{{caption}}</p>
         <BodyMeters v-if="subject && body" :body="body" />
         <div class="caption-links">
+          <button v-if="subject && !replay" class="browse-link" @click="record={ kind:'resident',id:subject.id }"><HudIcon name="journal"/>{{ departed.has(subject.id) ? '打开纪念册' : '查阅生平' }}</button>
           <button v-if="subject" class="browse-link" @click="panel={ history: subject }"><HudIcon name="journal"/>查看经历</button>
           <button v-if="!replay" class="browse-link" aria-haspopup="dialog" @click="lifeOpen=true"><HudIcon name="river"/>河岸生活</button>
           <button v-if="!replay" class="browse-link" @click="panel='bottles'"><HudIcon name="journal"/>漂流瓶</button>
@@ -195,10 +217,11 @@ watch(mode, () => {
       </template>
     </footer>
 
+    <BiographyReader v-if="record" :record="record" :locations="locations" @close="closeRecord"/>
     <ArchiveDrawer :panel="panel" :world="world" :replay="replay" :active-place="focalSite?.id || null" :active-resident="selectedResident"
       @close="panel=null" @panel="panel=$event" @place="pickPlace" @resident="pickResident" />
     <ChronicleReader v-if="chronicleOpen" :live="live" :today="clock?.day" @close="chronicleOpen=false" @play="playEncounter" />
     <RiverLifeReader v-if="lifeOpen" :locations="locations" :residents="residents" :cursor="live?.cursor"
-      :day="clock?.day" :initial-entry="lifeEntry" @narrating="narrating=$event" @close="closeLife" @place="pickPlace" @resident="pickResident" />
+      :day="clock?.day" :initial-entry="lifeEntry" @narrating="narrating=$event" @close="closeLife" @place="pickPlace" @resident="pickResident" @item="openItem" />
   </main>
 </template>

@@ -68,6 +68,12 @@ func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
 	register("/api/world", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.Snapshot(r.Context())
 	})
+	register("/api/items/{id}/history", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.ItemHistory(r.Context(), r.PathValue("id"))
+	})
+	register("/api/residents/{id}/biography", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		return store.Biography(r.Context(), r.PathValue("id"))
+	})
 	register("/api/life", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		return store.PublicLife(r.Context())
 	})
@@ -134,6 +140,13 @@ func NewWithOperations(store *world.Store, ops *Operations) http.Handler {
 			return nil, apiError{404, "not_found", "编年史中还没有这一章。"}
 		}
 		return chapters[0], nil
+	})
+	register("/api/events/{id}", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id < 1 {
+			return nil, apiError{400, "invalid", "行动编号无效。"}
+		}
+		return store.PublicEvent(r.Context(), id)
 	})
 	register("/api/events", http.MethodGet, true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		query := r.URL.Query()
@@ -289,6 +302,8 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.As(err, &input):
 		e = apiError{400, input.Code, input.Message}
 		switch input.Code {
+		case "deceased":
+			e.status = http.StatusGone
 		case "not_found":
 			e.status = 404
 		case "unauthorized":

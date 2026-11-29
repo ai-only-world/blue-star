@@ -96,7 +96,7 @@ func riverPlaceOptions(dest map[string]string, except string) (string, string) {
 }
 
 func riverInvitesView(ctx context.Context, tx *sql.Tx, r Resident, day int64, dest map[string]string, v *LifeView) error {
-	peers, err := tx.QueryContext(ctx, `SELECT id,name FROM residents WHERE location_id=? AND id<>? ORDER BY rowid LIMIT 5`, r.LocationID, r.ID)
+	peers, err := tx.QueryContext(ctx, `SELECT id,name FROM living_residents WHERE location_id=? AND id<>? ORDER BY rowid LIMIT 5`, r.LocationID, r.ID)
 	if err != nil {
 		return err
 	}

@@ -299,3 +299,14 @@ func (s *Store) AcceptChanges(ctx context.Context, batch SyncBatch, changes []No
 	}
 	return tx.Commit()
 }
+
+// Service writes also respect a resident's permanent life status. Status and
+// archive reads continue to accept the original identity.
+func (s *Store) CanAct(ctx context.Context, id string) error {
+	tx, err := s.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return requireLiving(ctx, tx, id)
+}

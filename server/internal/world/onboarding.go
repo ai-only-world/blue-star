@@ -93,6 +93,9 @@ func (s *Store) AddRole(ctx context.Context, token, role string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
+	if err = requireLiving(ctx, tx, resident.ID); err != nil {
+		return nil, err
+	}
 	switch role {
 	case "citizen": // Implicit for every resident.
 	case "player", "chronicler", "developer":

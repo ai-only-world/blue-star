@@ -67,7 +67,7 @@ func inviteRiverMatch(ctx context.Context, tx *sql.Tx, r Resident, a Action, e *
 		return err
 	}
 	var name string
-	err = tx.QueryRowContext(ctx, "SELECT name FROM residents WHERE id=? AND location_id=?", a.Text, r.LocationID).Scan(&name)
+	err = tx.QueryRowContext(ctx, "SELECT name FROM living_residents WHERE id=? AND location_id=?", a.Text, r.LocationID).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return conflict("对手需要在同一河段。")
 	}
