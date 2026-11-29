@@ -100,7 +100,7 @@ test(
         args: [
           ...(process.env.PET_EXECUTABLE ? [] : [desktop]),
           '--user-data-dir=' + path.join(tmp, actor.resident.id),
-          '--use-mock-keychain',
+          '--lang=zh-CN', '--use-mock-keychain',
         ],
       })
       apps.push(app)
@@ -219,7 +219,7 @@ test(
       [a, b, c].map((actor) => actor.resident.id),
     )
     browser = await chromium.launch()
-    const page = await browser.newPage({ viewport: { width: 1050, height: 740 } })
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1050, height: 740 } })
     await page.goto(station + '/?resident=' + a.resident.id)
     await expect(page.getByRole('dialog', { name: '河岸档案' })).toContainText('居民纪念册')
     await expect(page.getByRole('dialog', { name: '河岸档案' })).toContainText('我记得柳湾那个晴天。')

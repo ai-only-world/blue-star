@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { eventNarrative } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { client, type WorldEvent } from '../world'
 import { actionLabel } from './survivalLabels'
@@ -48,20 +50,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="day-actions" aria-label="居民行动记录" :aria-busy="busy">
+  <section class="day-actions" :aria-label="t('居民行动记录')" :aria-busy="busy">
     <template v-if="events?.length">
-      <h4>居民行动记录</h4>
+      <h4>{{ t('居民行动记录') }}</h4>
       <ol>
         <li v-for="event in events" :key="event.id">
           <div><strong>{{ event.actor_name }}</strong> · {{ actionLabel(event) }} · {{ places.get(event.location_id) ?? event.location_id }}</div>
-          <p>{{ event.type === 'say' ? '「' + event.text + '」' : event.text }}</p>
+          <p>{{ event.type === 'say' ? '「' + event.text + '」' : eventNarrative(event) }}</p>
         </li>
       </ol>
     </template>
-    <p v-else-if="events && !busy && !failed">当天暂无居民行动记录</p>
-    <p v-if="failed" role="status">当天的记录暂时无法读取。<button @click="load">重试</button></p>
-    <p v-else-if="busy" role="status">正在读取行动记录…</p>
-    <button v-else-if="more" @click="load">更多行动记录</button>
+    <p v-else-if="events && !busy && !failed">{{ t('当天暂无居民行动记录') }}</p>
+    <p v-if="failed" role="status">{{ t('当天的记录暂时无法读取。') }}<button @click="load">{{ t('重试') }}</button></p>
+    <p v-else-if="busy" role="status">{{ t('正在读取行动记录…') }}</p>
+    <button v-else-if="more" @click="load">{{ t('更多行动记录') }}</button>
   </section>
 </template>
 

@@ -575,3 +575,6 @@ summary {
 }
 
 .release-note { margin: 0; padding: 8px 18px; color: #385347; background: #e7eddf; font-size: 12px; line-height: 1.6; }
+
+.masthead .language-switch { margin-left:auto; white-space:nowrap; }
+.masthead .language-switch + .settings-btn { margin-left:0; }

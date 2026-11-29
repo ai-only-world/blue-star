@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { eventNarrative } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import { client, type Snapshot, type WorldEvent } from '../world'
 import HudIcon from './HudIcon.vue'
@@ -17,7 +19,7 @@ const emit = defineEmits<{
 const dialog = ref<HTMLDialogElement>()
 const historyBack = ref<HTMLButtonElement>()
 const historyResident = computed(() => typeof props.panel === 'object' ? props.panel?.history : undefined)
-const title = computed(() => typeof props.panel === 'string' ? panelNames[props.panel] : (historyResident.value?.name ?? '居民') + '的经历')
+const title = computed(() => typeof props.panel === 'string' ? panelNames[props.panel] : t('{0}的经历', (historyResident.value?.name ?? t('居民'))))
 const actor = ref('')
 const journal = shallowReactive(new Map<number, WorldEvent>())
 let before = 0
@@ -27,7 +29,7 @@ const loading = ref(false)
 const failed = ref(false)
 const labels = computed(() => props.replay ? { places: panelNames.places, residents: panelNames.residents, events: panelNames.events } : panelNames)
 const group = ref('')
-const groupNames = { travel:'行走与交流', survival:'采集与生存', camp:'营建与物资', tribe:'部落与约定', life:'河岸生活' }
+const groupNames = { get travel() { return t('行走与交流') }, get survival() { return t('采集与生存') }, get camp() { return t('营建与物资') }, get tribe() { return t('部落与约定') }, get life() { return t('河岸生活') } }
 const survival = computed(() => props.replay ? undefined : props.world?.survival)
 const bodyById = computed(() => new Map(survival.value?.bodies.map(b => [b.resident_id, b])))
 const locations = computed(() => props.world?.locations ?? [])
@@ -133,67 +135,67 @@ function backdrop(e: MouseEvent) {
 <template>
   <dialog ref="dialog" class="archive" :aria-label="title" @cancel.prevent="emit('close')" @click="backdrop">
     <div class="archive-head flex items-center justify-between">
-      <button v-if="historyResident" ref="historyBack" class="archive-kicker history-back" @click="emit('panel','residents')"><HudIcon name="back"/>居民名录</button>
-      <span v-else class="archive-kicker"><i class="mode-dot" :class="{amber:replay}"/>{{ replay ? chronicleTitle : '世界现场' }}</span>
-      <button class="circle-action" aria-label="关闭面板" autofocus @click="emit('close')"><HudIcon name="close" /></button>
+      <button v-if="historyResident" ref="historyBack" class="archive-kicker history-back" @click="emit('panel','residents')"><HudIcon name="back"/>{{ t('居民名录') }}</button>
+      <span v-else class="archive-kicker"><i class="mode-dot" :class="{amber:replay}"/>{{ replay ? chronicleTitle : t('世界现场') }}</span>
+      <button class="circle-action" :aria-label="t('关闭面板')" autofocus @click="emit('close')"><HudIcon name="close" /></button>
     </div>
     <h2>{{ title }}</h2>
     <ResidentHistory v-if="historyResident" :key="historyResident.id" :resident-id="historyResident.id" :locations="locations" />
-    <div v-if="!historyResident" class="drawer-tabs flex" aria-label="观察面板">
+    <div v-if="!historyResident" class="drawer-tabs flex" :aria-label="t('观察面板')">
       <button v-for="(label, id) in labels" :key="id" :aria-pressed="panel === id" @click="emit('panel', id)">{{ label }}</button>
     </div>
     <section v-if="!historyResident" class="archive-scroll">
-      <p v-if="!world" class="drawer-empty">正在等候世界数据。</p>
+      <p v-if="!world" class="drawer-empty">{{ t('正在等候世界数据。') }}</p>
       <template v-else-if="panel === 'places'">
         <article v-for="{place, ecology, camp} in siteRows" :key="place.id" class="site-folio">
-        <button class="drawer-row place-row" :aria-label="'观察' + place.name" @click="emit('place',place.id)">
+        <button class="drawer-row place-row" :aria-label="t('观察{0}', place.name)" @click="emit('place',place.id)">
           <span class="row-mark" :class="{'is-active':activePlace === place.id}"><HudIcon name="pin"/></span>
           <span class="row-label"><strong>{{place.name}}</strong><small>{{ place.description }}</small></span>
-          <small class="row-count" :title="locationCount(place.id)+' 位居民'"><HudIcon name="people"/>{{ locationCount(place.id) }}</small>
+          <small class="row-count" :title="t('{0} 位居民', locationCount(place.id))"><HudIcon name="people"/>{{ locationCount(place.id) }}</small>
         </button>
-        <div v-if="ecology" class="site-resources" :aria-label="place.name+'自然资源'">
-          <span>{{ecology.water ? '可饮水' : '无饮水点'}}</span>
+        <div v-if="ecology" class="site-resources" :aria-label="t('{0}自然资源', place.name)">
+          <span>{{ecology.water ? t('可饮水') : t('无饮水点')}}</span>
           <span v-for="(amount, id) in ecology.resources" :key="id">{{goodLabels[id] ?? id}} {{amount}}</span>
         </div>
         <template v-if="camp">
-          <p v-if="camp.complete" class="site-camp"><HudIcon name="camp"/>已建成营地 · 公共储藏 {{packContents(camp.stock, []).join('、') || '空'}}</p>
-          <p v-else class="site-camp"><HudIcon name="camp"/>营建中 · {{camp.progress}} / {{camp.required}}</p>
+          <p v-if="camp.complete" class="site-camp"><HudIcon name="camp"/>{{ t('已建成营地 · 公共储藏 {0}', packContents(camp.stock, []).join(t('、')) || t('空')) }}</p>
+          <p v-else class="site-camp"><HudIcon name="camp"/>{{ t('营建中 · {0} / {1}', camp.progress, camp.required) }}</p>
         </template>
         </article>
       </template>
       <BottleRoutes v-else-if="panel==='bottles' && !replay" :residents="residents" :locations="locations"/>
       <template v-else-if="panel === 'society'">
         <SocietyLedger v-if="survival" :world="world" :survival="survival" @inspect-place="emit('place',$event)" @inspect-resident="emit('resident',$event)" />
-        <p v-else class="drawer-empty">等待营地和部落记录。</p>
+        <p v-else class="drawer-empty">{{ t('等待营地和部落记录。') }}</p>
       </template>
       <template v-else-if="panel === 'residents'">
-        <p v-if="!residents.length" class="drawer-empty">第一位居民尚未抵达。</p>
+        <p v-if="!residents.length" class="drawer-empty">{{ t('第一位居民尚未抵达。') }}</p>
         <article v-for="r in residents" :key="r.id" class="resident-folio">
-        <button class="drawer-row" :aria-label="(bodyById.get(r.id)?.vital?.status === 'deceased' ? '打开纪念册' : '跟随') + r.name" @click="emit('resident',r.id)">
+        <button class="drawer-row" :aria-label="t(bodyById.get(r.id)?.vital?.status === 'deceased' ? '打开纪念册{0}' : '跟随{0}', r.name)" @click="emit('resident',r.id)">
           <span class="row-mark" :class="{'is-active':activeResident === r.id}">{{r.name.slice(0,1)}}</span>
           <span class="row-label"><strong>{{r.name}}</strong><small>{{placeName(r.location_id)}}<template v-if="tribeName(r.id)"> · {{ tribeName(r.id) }}</template></small></span>
           <HudIcon class="row-arrow" name="arrow"/>
         </button>
         <BodyMeters v-if="bodyById.get(r.id)" :body="bodyById.get(r.id)!" />
         <div class="folio-footer">
-          <p class="folio-pack"><HudIcon name="item"/>{{inventory(r.id).join('、') || '双手空空'}}</p>
-          <button class="folio-history" :data-history="r.id" :aria-label="'查看' + r.name + '的经历'" @click="emit('panel',{ history: r })"><HudIcon name="journal"/>经历</button>
+          <p class="folio-pack"><HudIcon name="item"/>{{inventory(r.id).join(t('、')) || t('双手空空')}}</p>
+          <button class="folio-history" :data-history="r.id" :aria-label="t('查看{0}的经历', r.name)" @click="emit('panel',{ history: r })"><HudIcon name="journal"/>{{ t('经历') }}</button>
         </div>
         </article>
       </template>
       <template v-else-if="panel === 'events'">
-        <label class="filter"><span>查看记录</span><select v-model="actor" aria-label="按居民筛选记录"><option value="">全部居民</option><option v-for="r in residents" :key="r.id" :value="r.id">{{r.name}}</option></select></label>
-        <label class="filter event-category"><span>行动种类</span><select v-model="group" aria-label="按行动种类筛选"><option value="">全部行动</option><option v-for="(label, id) in groupNames" :key="id" :value="id">{{label}}</option></select></label>
-        <p v-if="!entries.length && !loading && !failed" class="drawer-empty">{{hasMore ? '已查阅的记录中没有这类行动。' : '当前范围内还没有行动记录。'}}</p>
+        <label class="filter"><span>{{ t('查看记录') }}</span><select v-model="actor" :aria-label="t('按居民筛选记录')"><option value="">{{ t('全部居民') }}</option><option v-for="r in residents" :key="r.id" :value="r.id">{{r.name}}</option></select></label>
+        <label class="filter event-category"><span>{{ t('行动种类') }}</span><select v-model="group" :aria-label="t('按行动种类筛选')"><option value="">{{ t('全部行动') }}</option><option v-for="(label, id) in groupNames" :key="id" :value="id">{{label}}</option></select></label>
+        <p v-if="!entries.length && !loading && !failed" class="drawer-empty">{{hasMore ? t('已查阅的记录中没有这类行动。') : t('当前范围内还没有行动记录。')}}</p>
         <ol class="journal-list">
-          <li v-for="e in entries" :key="e.id"><div class="entry-meta"><time :datetime="e.at"><span v-if="e.day">第 {{e.day}} 天 · </span>{{journalTime.format(new Date(e.at))}}</time><span>{{actionLabel(e)}}</span></div>
-            <p><button class="author" @click="emit('resident',e.actor_id)">{{e.actor_name}}</button>{{e.type === 'say' ? '「'+e.text+'」' : e.text}}</p>
+          <li v-for="e in entries" :key="e.id"><div class="entry-meta"><time :datetime="e.at"><span v-if="e.day">{{ t('第 {0} 天 ·', e.day) }} </span>{{journalTime.format(new Date(e.at))}}</time><span>{{actionLabel(e)}}</span></div>
+            <p><button class="author" @click="emit('resident',e.actor_id)">{{e.actor_name}}</button>{{e.type === 'say' ? '「'+e.text+'」' : eventNarrative(e)}}</p>
             <button class="entry-location" @click="emit('place', e.location_id)"><HudIcon name="pin"/>{{placeName(e.location_id)}}</button>
           </li>
         </ol>
         <div v-if="!replay && hasMore" class="journal-pages">
-          <p v-if="failed" role="status">历史记录暂时无法读取。</p>
-          <button :disabled="loading" @click="loadOlder">{{loading ? '正在查阅…' : failed ? '重试' : '更早的记录'}}</button>
+          <p v-if="failed" role="status">{{ t('历史记录暂时无法读取。') }}</p>
+          <button :disabled="loading" @click="loadOlder">{{loading ? t('正在查阅…') : failed ? t('重试') : t('更早的记录')}}</button>
         </div>
       </template>
     </section>

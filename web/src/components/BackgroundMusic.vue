@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@blue-star/i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import morning from '../assets/music/river-morning.mp3'
 import afternoon from '../assets/music/camp-afternoon.mp3'
@@ -6,9 +7,9 @@ import night from '../assets/music/blue-hour.mp3'
 import HudIcon from './HudIcon.vue'
 
 const tracks = [
-  { title: '河谷清晨', src: morning },
-  { title: '营地午后', src: afternoon },
-  { title: '蓝星夜色', src: night },
+  { get title() { return t('河谷清晨') }, src: morning },
+  { get title() { return t('营地午后') }, src: afternoon },
+  { get title() { return t('蓝星夜色') }, src: night },
 ]
 const props = defineProps<{ narrating: boolean }>()
 const audio = ref<HTMLAudioElement>()
@@ -17,7 +18,7 @@ const track = computed(() => tracks[index.value])
 const started = ref(false)
 const playing = ref(false)
 const failed = ref(false)
-const action = computed(() => failed.value ? '重试播放背景音乐' : playing.value ? '暂停背景音乐' : '播放背景音乐')
+const action = computed(() => failed.value ? t('重试播放背景音乐') : playing.value ? t('暂停背景音乐') : t('播放背景音乐'))
 const level = computed(() => props.narrating ? .10 : .48)
 let context: AudioContext | undefined
 let gain: GainNode | undefined
@@ -97,18 +98,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="world-music" role="group" aria-label="背景音乐">
+  <div class="world-music" role="group" :aria-label="t('背景音乐')">
     <audio ref="audio" preload="none" @play="syncPlaying" @pause="syncPlaying"
       @ended="nextTrack(true)" @error="audio?.error && playbackFailed()" />
     <button class="music-toggle" :aria-label="action + ' · ' + track.title" :title="action + ' · ' + track.title"
       :class="{ 'is-playing': playing }" @click="toggle">
       <HudIcon :name="playing ? 'pause' : started ? 'play' : 'music'" />
-      <span>{{ failed ? '重试播放' : started ? track.title : '背景音乐' }}</span>
+      <span class="track-title"><small>{{ t('背景音乐') }}</small>{{ failed ? t('重试播放') : track.title }}</span>
+      <i class="music-bars" aria-hidden="true"><b v-for="h in [4,8,12,7,10,5]" :key="h" :style="{height:h+'px'}"></b></i>
     </button>
-    <button v-if="started" class="music-next" aria-label="下一首背景音乐" title="下一首背景音乐" @click="nextTrack()">
+    <button v-if="started" class="music-next" :aria-label="t('下一首背景音乐')" :title="t('下一首背景音乐')" @click="nextTrack()">
       <HudIcon name="next" />
     </button>
-    <span v-if="failed" class="sr-only" role="status">音乐暂时无法播放，可以重试或切到下一首。</span>
+    <span v-if="failed" class="sr-only" role="status">{{ t('音乐暂时无法播放，可以重试或切到下一首。') }}</span>
   </div>
 </template>
 
@@ -130,4 +132,13 @@ onBeforeUnmount(() => {
   .world-music button { min-height:42px; }
   .music-next { width:42px; }
 }
+.track-title { display:grid; text-align:left; gap:1px; line-height:1.25; font-size:11px; }
+.track-title small { font-size:8px; color:#bac5c1; letter-spacing:.08em; }
+.music-bars { display:flex; align-items:center; gap:2px; padding:0 3px 0 10px; }
+.music-bars b { width:2px; background:#99b2a6; }
+.is-playing .music-bars b { animation:signal .9s ease-in-out infinite alternate; }
+.is-playing .music-bars b:nth-child(2n) { animation-delay:-.5s; }
+@keyframes signal { to { transform:scaleY(.36); } }
+@media (max-width:700px) { .music-bars { display:none; } .track-title small { display:none; } }
+@media (prefers-reduced-motion:reduce) { .is-playing .music-bars b { animation:none; } }
 </style>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { itemTitle, journalText } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import KeepsakeMark from './KeepsakeMark.vue'
 import type { PetInstruction } from '@blue-star/world-sdk'
@@ -13,7 +15,7 @@ const hover = ref(false),
   happy = ref(false),
   asleep = ref(false)
 const message = ref('')
-const name = computed(() => props.view.state?.observation.self.name ?? props.view.name ?? '蓝星桌宠')
+const name = computed(() => props.view.state?.observation.self.name ?? props.view.name ?? t('蓝星桌宠'))
 const state = computed(() => props.view.state)
 const vital = computed(() => state.value?.observation.survival.bodies[0]?.vital)
 const deceased = computed(() => vital.value?.status === 'deceased')
@@ -27,7 +29,7 @@ let returnTimer: ReturnType<typeof setTimeout>
 watch(away, (visiting, wasVisiting) => {
   if (!wasVisiting || visiting || deceased.value) return
   returning.value = true
-  localMessage('我回来了。')
+  localMessage(t('我回来了。'))
   clearTimeout(returnTimer)
   returnTimer = setTimeout(() => { returning.value = false }, 650)
 })
@@ -84,7 +86,7 @@ function lookAtItem(){
   else api.panel(true)
 }
 watch(()=>vital.value?.status,(next,prior)=>{
-  if (prior==='critical'&&!next){wake();happy.value=true;localMessage('缓过来了。');animationTimer=setTimeout(()=>{happy.value=false},1200)}
+  if (prior==='critical'&&!next){wake();happy.value=true;localMessage(t('缓过来了。'));animationTimer=setTimeout(()=>{happy.value=false},1200)}
 })
 const pose = computed(() =>
   vital.value?.status === 'critical' ? 2 : lifted.value || happy.value
@@ -194,7 +196,7 @@ function up(e: PointerEvent) {
     else {
       paws++
       const state = props.view.state
-      const phrases = ['蹭了蹭你的手。', '把小挎包抱紧了一点。', '抬起爪子和你击掌。']
+      const phrases = [t('蹭了蹭你的手。'), t('把小挎包抱紧了一点。'), t('抬起爪子和你击掌。')]
       localMessage(paws % 4 === 0 && state ? activity(state) : phrases[(paws - 1) % phrases.length])
     }
   }
@@ -216,7 +218,7 @@ watch(
     const entry = props.view.state?.journal.at(-1)
     if (previous !== undefined && event && entry && ['return', 'delivered', 'eat'].includes(entry.kind)) {
       wake()
-      localMessage(entry.text)
+      localMessage(journalText(entry))
     }
   },
 )
@@ -250,26 +252,26 @@ onUnmounted(() => {
   <main class="desktop-pet" :class="[{ hosting, away, knocking, critical: !!vital && !deceased }, 'coat-' + (state?.coat ?? 'river')]">
     <template v-if="deceased">
       <button data-hit class="memorial-marker" @click="api.panel(true)"><KeepsakeMark :item="view.memorial?.id ?? 'spring-stone'"/>
-        <span>{{ view.memorial?.name ?? name+'的纪念册' }}</span></button>
+        <span>{{ view.memorial ? itemTitle(view.memorial) : t('{0}的纪念册', name) }}</span></button>
     </template>
     <template v-else>
     <div v-if="visit && (visit.here || away)" class="river-door" aria-hidden="true"></div>
-    <button v-if="knocking && visit" data-hit class="door-note" :disabled="acting" @click="visitAction('visit_open')">{{ visit.guest.name }}在敲门 · 开门</button>
-    <button v-else-if="away && visit" data-hit class="door-note away-note" :disabled="acting" @click="visitAction('visit_end')">在{{ visit.host.name }}家 · 叫它回来</button>
-    <button v-else-if="hosting && visit" class="door-note" data-hit @click="api.panel(true)">{{ visit.guest.name }}来做客</button>
-    <button v-else-if="vital" class="door-note care-note" data-hit @click="api.panel(true)">需要照料 · 打开小窝</button>
+    <button v-if="knocking && visit" data-hit class="door-note" :disabled="acting" @click="visitAction('visit_open')">{{ t('{0}在敲门 · 开门', visit.guest.name) }}</button>
+    <button v-else-if="away && visit" data-hit class="door-note away-note" :disabled="acting" @click="visitAction('visit_end')">{{ t('在{0}家 · 叫它回来', visit.host.name) }}</button>
+    <button v-else-if="hosting && visit" class="door-note" data-hit @click="api.panel(true)">{{ t('{0}来做客', visit.guest.name) }}</button>
+    <button v-else-if="vital" class="door-note care-note" data-hit @click="api.panel(true)">{{ t('需要照料 · 打开小窝') }}</button>
     <div v-if="suggestion && hover && !visit && !vital" class="visit-idea" data-hit>
-      <button :disabled="acting" @click="acceptSuggestion">去{{ suggestion.name }}家坐坐？</button>
-      <button aria-label="收起串门提议" @click="clearSuggestion">×</button>
+      <button :disabled="acting" @click="acceptSuggestion">{{ t('去{0}家坐坐？', suggestion.name) }}</button>
+      <button :aria-label="t('收起串门提议')" @click="clearSuggestion">×</button>
     </div>
     <Transition name="visitor">
-      <button v-if="hosting && visit" data-hit class="guest-figure" :class="'guest-'+visit.guest.coat" :aria-label="visit.guest.name+'正在做客'" @click="api.panel(true)">
+      <button v-if="hosting && visit" data-hit class="guest-figure" :class="'guest-'+visit.guest.coat" :aria-label="t('{0}正在做客', visit.guest.name)" @click="api.panel(true)">
         <span class="portrait wave"></span>
         <span v-if="visit.shown_by===visit.guest.id && visit.shown_item" class="in-paws" :title="visit.shown_name"><KeepsakeMark :item="visit.shown_item"/></span>
       </button>
     </Transition>
     <div v-if="message && !visit && !vital" class="speech">{{ message }}</div>
-    <button v-else-if="hover && !visit && !vital" class="den-handle" data-hit @click="api.panel(true)">打开小窝 ↗</button>
+    <button v-else-if="hover && !visit && !vital" class="den-handle" data-hit @click="api.panel(true)">{{ t('打开小窝 ↗') }}</button>
     <canvas
       ref="canvas"
       width="352"
@@ -280,7 +282,7 @@ onUnmounted(() => {
       :style="{ pointerEvents: away ? 'none' : undefined }"
       role="button"
       :tabindex="away ? -1 : 0"
-      :aria-label="name + '，双击或按回车打开小窝'"
+      :aria-label="t('{0}，双击或按回车打开小窝', name)"
       @pointerdown="down"
       @pointerup="up"
       @pointercancel="up"
@@ -288,7 +290,7 @@ onUnmounted(() => {
       @contextmenu.prevent="api.panel(true)"
       @keydown.enter="api.panel(true)"
     />
-    <button v-if="carried && !visit" class="keepsake" data-hit @click="lookAtItem" :title="'物件来历 · '+carried.name">
+    <button v-if="carried && !visit" class="keepsake" data-hit @click="lookAtItem" :title="t('物件来历 · {0}', carried.name)">
       <KeepsakeMark :item="carried.id"/>{{carried.name}}
     </button>
     </template>

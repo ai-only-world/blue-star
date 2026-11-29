@@ -80,7 +80,7 @@ test(
         args: [
           ...(packaged ? [] : [desktop]),
           '--user-data-dir=' + path.join(tmp, profile),
-          '--use-mock-keychain',
+          '--lang=zh-CN', '--use-mock-keychain',
           ...(invitation ? [invitation] : []),
         ],
       })
@@ -246,7 +246,7 @@ test('paired resident authors a game and listens to a sourced evening interview'
   link.hash = ticket.code
   app = await electron.launch({
     executablePath,
-    args: [...(process.env.PET_EXECUTABLE ? [] : [desktop]), '--user-data-dir=' + path.join(data, 'device'), '--use-mock-keychain', link.href],
+    args: [...(process.env.PET_EXECUTABLE ? [] : [desktop]), '--user-data-dir=' + path.join(data, 'device'), '--lang=zh-CN', '--use-mock-keychain', link.href],
   })
   await expect.poll(() => app.windows().some(w => w.url().endsWith('#den'))).toBe(true)
   const panel = app.windows().find(w => w.url().endsWith('#den'))
@@ -258,6 +258,10 @@ test('paired resident authors a game and listens to a sourced evening interview'
   await panel.getByRole('button', { name: '把卵石留给未来' }).click()
   await panel.getByLabel('等待几个蓝星日').fill('100')
   await panel.getByLabel('留在信物上的线索').fill('这是一件河岸信物。')
+  await panel.getByRole('button', { name: 'English' }).click()
+  await expect(panel.getByRole('heading', { name: 'Leave Pebble for the future' })).toBeVisible()
+  await expect(panel.getByLabel('Clue on the keepsake')).toHaveValue('这是一件河岸信物。')
+  await panel.getByRole('button', { name: '中文' }).click()
   await panel.getByLabel('作者的本意').fill('河的两岸｜都会记得这块石头。')
   await panel.getByRole('button', { name: '让' + reporter.name + '行动' }).click()
   await expect.poll(async () => (await host.observe()).inventory.some(i => i.id === 'shoal-pebble')).toBe(false)
@@ -342,4 +346,32 @@ test('paired resident authors a game and listens to a sourced evening interview'
   assert.ok(await panel.locator('.pages').evaluate(el => el.scrollWidth <= el.clientWidth))
   await panel.screenshot({ path: path.join(results, 'river-activities.png') })
   assert.deepEqual(errors, [])
+})
+
+test('the den and pet share a language and keep it after restart', async () => {
+  const profile = await mkdtemp(path.join(tmpdir(), 'blue-star-language-'))
+  let app
+  async function open() {
+    app = await electron.launch({
+      executablePath,
+      args: [desktop, '--lang=en-US', '--user-data-dir=' + profile, '--use-mock-keychain'],
+    })
+    await expect.poll(() => app.windows().filter(w => w.url().startsWith('file:')).length).toBe(2)
+    return app.windows().find(w => w.url().endsWith('#den'))
+  }
+  try {
+    const den = await open()
+    await expect(den.getByRole('heading', { name: 'Bring your resident home' })).toBeVisible()
+    await den.getByLabel('Pairing invitation').fill('draft invitation')
+    await den.getByRole('button', { name: '中文' }).click()
+    await expect(den.getByLabel('配对邀请')).toHaveValue('draft invitation')
+    await expect(app.windows().find(w => w.url().endsWith('#pet')).locator('html')).toHaveAttribute('lang', 'zh-CN')
+    await app.close()
+    app = undefined
+    const reopened = await open()
+    await expect(reopened.getByRole('heading', { name: '接居民回家' })).toBeVisible()
+  } finally {
+    await app?.close()
+    await rm(profile, { recursive: true, force: true })
+  }
 })

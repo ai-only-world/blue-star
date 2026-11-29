@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { worldTerm, itemTitle } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { computed, ref, watch } from 'vue'
 import type { PetInstruction, PetState } from '@blue-star/world-sdk'
 import { placeName, goods } from './petLabels'
@@ -37,12 +39,12 @@ function visitAction(kind: 'visit_open' | 'visit_greet' | 'visit_end' | 'visit_m
 }
 </script>
 <template>
-  <section class="visit-room" aria-label="桌边小门">
+  <section class="visit-room" :aria-label="t('桌边小门')">
     <header class="door-head">
       <span class="door-mark" aria-hidden="true"></span>
       <div>
-        <small>{{ state.observation.location.name }}</small>
-        <h2>桌边小门</h2>
+        <small>{{ worldTerm(state.observation.location.name) }}</small>
+        <h2>{{ t('桌边小门') }}</h2>
       </div>
     </header>
     <template v-if="visit && peer">
@@ -50,11 +52,11 @@ function visitAction(kind: 'visit_open' | 'visit_greet' | 'visit_end' | 'visit_m
         {{
           visit.phase === 'knocking'
             ? guest
-              ? '正在等' + peer.name + '开门'
-              : peer.name + '来敲门了'
+              ? t('正在等{0}开门', peer.name)
+              : t('{0}来敲门了', peer.name)
             : guest
-              ? '在' + peer.name + '家做客'
-              : peer.name + '正在这里做客'
+              ? t('在{0}家做客', peer.name)
+              : t('{0}正在这里做客', peer.name)
         }}
       </p>
       <div class="home-actions">
@@ -63,41 +65,31 @@ function visitAction(kind: 'visit_open' | 'visit_greet' | 'visit_end' | 'visit_m
           class="primary"
           :disabled="locked"
           @click="visitAction('visit_open')"
-        >
-          开门
-        </button>
+        > {{ t('开门') }} </button>
         <button
           v-if="visit.phase === 'visiting' && visit.here"
           class="secondary"
           :disabled="locked"
           @click="visitAction('visit_greet')"
-        >
-          打个招呼
-        </button>
+        > {{ t('打个招呼') }} </button>
         <button class="secondary" :disabled="locked" @click="visitAction('visit_end')">
           {{
             visit.phase === 'knocking'
               ? guest
-                ? '收回邀请'
-                : '这次婉拒'
+                ? t('收回邀请')
+                : t('这次婉拒')
               : guest
-                ? '叫它回家'
-                : '送客回家'
+                ? t('叫它回家')
+                : t('送客回家')
           }}
         </button>
       </div>
       <template v-if="visit.phase === 'visiting' && visit.here">
         <p v-if="visit.greeting">{{ visit.greeting }}</p>
         <p v-if="visit.shown_name">
-          {{ visit.shown_by === state.observation.self.id ? '我' : peer.name }}拿出了「{{
-            visit.shown_name
-          }}」。
-        </p>
+          {{ t('{0}拿出了「{1}」。', visit.shown_by === state.observation.self.id ? t('我') : peer.name, visit.shown_name) }} </p>
         <p>
-          {{ state.observation.self.name }}在{{ state.observation.location.name }}，{{ peer.name }}在{{
-            placeName(peer.location_id)
-          }}。
-        </p>
+          {{ t('{0}在{1}，{2}在{3}。', state.observation.self.name, worldTerm(state.observation.location.name), peer.name, placeName(peer.location_id)) }} </p>
         <button
           v-if="!together"
           class="secondary"
@@ -106,41 +98,38 @@ function visitAction(kind: 'visit_open' | 'visit_greet' | 'visit_end' | 'visit_m
         >
           {{
             state.task?.kind === 'rendezvous'
-              ? '正在去柳湾'
+              ? t('正在去柳湾')
               : visit.meeting && state.observation.location.id === 'bend'
-                ? '已在柳湾等候'
-                : '约在柳湾'
+                ? t('已在柳湾等候')
+                : t('约在柳湾')
           }}
         </button>
         <div v-if="objects.length" class="visit-objects">
-          <label for="visit-item">随身带着的物件</label>
+          <label for="visit-item">{{ t('随身带着的物件') }}</label>
           <select id="visit-item" v-model="item">
-            <option v-for="it in objects" :key="it.id" :value="it.id">{{ it.name }}</option>
+            <option v-for="it in objects" :key="it.id" :value="it.id">{{ itemTitle(it) }}</option>
           </select>
           <div class="home-actions">
             <button
               class="secondary"
               :disabled="locked"
               @click="emit('command', { kind: 'visit_show', target: visit.id, text: item })"
-            >
-              拿给朋友看
-            </button>
+            > {{ t('拿给朋友看') }} </button>
             <button
               v-if="together"
               class="secondary"
               :disabled="locked || !!state.task"
               @click="emit('command', { kind: 'visit_give', target: visit.id, text: item })"
-            >
-              当面送给{{ peer.name }}
+            > {{ t('当面送给{0}', peer.name) }}
             </button>
           </div>
         </div>
-        <button v-if="together" class="station-link" @click="emit('workshop')">一起去工坊学艺 ↗</button>
+        <button v-if="together" class="station-link" @click="emit('workshop')">{{ t('一起去工坊学艺 ↗') }}</button>
       </template>
-      <p v-else-if="visit.phase === 'visiting'">这场来访正在另一台配对设备上。</p>
+      <p v-else-if="visit.phase === 'visiting'">{{ t('这场来访正在另一台配对设备上。') }}</p>
     </template>
     <template v-else-if="state.friends?.length">
-      <label for="door-friend">去谁家坐坐？</label>
+      <label for="door-friend">{{ t('去谁家坐坐？') }}</label>
       <div class="visit-invite">
         <select id="door-friend" v-model="friend">
           <option v-for="p in state.friends" :key="p.id" :value="p.id">{{ p.name }}</option>
@@ -149,12 +138,10 @@ function visitAction(kind: 'visit_open' | 'visit_greet' | 'visit_end' | 'visit_m
           class="primary"
           :disabled="locked || !friend"
           @click="emit('command', { kind: 'visit_knock', target: friend })"
-        >
-          出发敲门
-        </button>
+        > {{ t('出发敲门') }} </button>
       </div>
     </template>
-    <p v-else>在河岸遇见朋友后，就可以去它的桌面坐坐。</p>
+    <p v-else>{{ t('在河岸遇见朋友后，就可以去它的桌面坐坐。') }}</p>
   </section>
 </template>
 <style scoped>

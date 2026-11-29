@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { itemTitle, eventNarrative } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { ref, shallowRef, watch } from 'vue'
 import type { Biography, Item } from '@blue-star/world-sdk'
 import KeepsakeMark from './KeepsakeMark.vue'
@@ -36,34 +38,33 @@ function remember() {
 const api = window.pet
 </script>
 <template>
-  <section class="memory-shelf" aria-label="居民纪念册">
-    <small>居民纪念册</small
+  <section class="memory-shelf" :aria-label="t('居民纪念册')">
+    <small>{{ t('居民纪念册') }}</small
     ><template v-if="book">
       <h1>{{ book.resident.name }}</h1>
-      <p>
-        第 {{ book.birth.day || 1 }} 天启程<span v-if="book.death">，第 {{ book.death.day }} 天离世</span
-        >。
+      <p> {{ t('第 {0} 天启程', book.birth.day || 1) }}<span v-if="book.death">{{ t('，第 {0} 天离世', book.death.day) }}</span
+        >{{ t('。') }}
       </p>
-      <p v-if="book.death">{{ book.death.text }}</p>
-      <p v-if="book.meeting">最早遇见的朋友是{{ book.meeting.name }}。</p>
-      <button class="station-link" @click="api.openRecord('resident', id)">翻阅完整生平 ↗</button>
+      <p v-if="book.death">{{ eventNarrative(book.death) }}</p>
+      <p v-if="book.meeting">{{ t('最早遇见的朋友是{0}。', book.meeting.name) }}</p>
+      <button class="station-link" @click="api.openRecord('resident', id)">{{ t('翻阅完整生平 ↗') }}</button>
       <fieldset v-if="book.items.length">
-        <legend>留下的旧物</legend>
-        <label for="memorial-item">挑一件陈列在桌边</label>
+        <legend>{{ t('留下的旧物') }}</legend>
+        <label for="memorial-item">{{ t('挑一件陈列在桌边') }}</label>
         <select v-model="selected" id="memorial-item">
-          <option v-for="i in book.items" :key="i.id" :value="i.id">{{ i.name }}</option>
+          <option v-for="i in book.items" :key="i.id" :value="i.id">{{ itemTitle(i) }}</option>
         </select>
         <div class="home-actions">
           <button class="secondary" :disabled="locked || selected === memorial?.id" @click="remember">
-            <KeepsakeMark :item="selected" /> {{ selected === memorial?.id ? '已陈列' : '留在桌边' }}
+            <KeepsakeMark :item="selected" /> {{ selected === memorial?.id ? t('已陈列') : t('留在桌边') }}
           </button>
-          <button class="text-btn" @click="api.openRecord('item', selected)">查物件来历 ↗</button>
+          <button class="text-btn" @click="api.openRecord('item', selected)">{{ t('查物件来历 ↗') }}</button>
         </div>
       </fieldset>
-      <button class="primary" :disabled="locked" @click="emit('successor')">让一位新居民启程</button>
+      <button class="primary" :disabled="locked" @click="emit('successor')">{{ t('让一位新居民启程') }}</button>
     </template>
-    <p v-else-if="failed">纪念册暂时无法读取。<button class="text-btn" @click="retry++">重试</button></p>
-    <p v-else>正在翻阅生平…</p>
+    <p v-else-if="failed">{{ t('纪念册暂时无法读取。') }}<button class="text-btn" @click="retry++">{{ t('重试') }}</button></p>
+    <p v-else>{{ t('正在翻阅生平…') }}</p>
   </section>
 </template>
 <style scoped>

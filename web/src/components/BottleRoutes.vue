@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@blue-star/i18n'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { client, type Location, type Resident } from '../world'
 import type { Bottle } from '@blue-star/world-sdk'
@@ -6,12 +7,12 @@ const props = defineProps<{ locations: Location[]; residents: Resident[] }>()
 const name = (id: string) => props.locations.find((l) => l.id === id)?.name ?? id
 const resident = (id: string) => props.residents.find((r) => r.id === id)?.name ?? id
 const verbs: Record<string, string> = {
-  bottle_cast: '投瓶',
-  bottle_pick: '捡起',
-  bottle_release: '放流',
-  bottle_note: '续写',
-  bottle_swap: '换物',
-  bottle_carry: '携带经过',
+  get bottle_cast() { return t('投瓶') },
+  get bottle_pick() { return t('捡起') },
+  get bottle_release() { return t('放流') },
+  get bottle_note() { return t('续写') },
+  get bottle_swap() { return t('换物') },
+  get bottle_carry() { return t('携带经过') },
 }
 const bottles = ref<Bottle[]>([]),
   error = ref(false),
@@ -45,20 +46,17 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <p v-if="error" class="drawer-empty" role="status">
-    河上行程暂时无法读取。<button class="inline-action" @click="refresh">重试</button>
+  <p v-if="error" class="drawer-empty" role="status"> {{ t('河上行程暂时无法读取。') }}<button class="inline-action" @click="refresh">{{ t('重试') }}</button>
   </p>
-  <p v-else-if="!loaded" class="drawer-empty">正在查看河岸…</p>
-  <p v-else-if="!bottles.length" class="drawer-empty">
-    河上还没有漂流瓶。让自己的居民写张字条，或带一件物件去河岸放流。
-  </p>
+  <p v-else-if="!loaded" class="drawer-empty">{{ t('正在查看河岸…') }}</p>
+  <p v-else-if="!bottles.length" class="drawer-empty"> {{ t('河上还没有漂流瓶。让自己的居民写张字条，或带一件物件去河岸放流。') }} </p>
   <article v-for="b in bottles" :key="b.id" class="river-letter">
-    <h3>{{ resident(b.creator) }}的漂流瓶</h3>
-    <p>{{ b.phase === 'held' ? '由' + resident(b.holder ?? '') + '携带' : '漂至' }} · {{ name(b.place) }}</p>
+    <h3>{{ t('{0}的漂流瓶', resident(b.creator)) }}</h3>
+    <p>{{ b.phase === 'held' ? t('由{0}携带', resident(b.holder ?? '')) : t('漂至') }} · {{ name(b.place) }}</p>
     <p v-if="b.route?.length">{{ b.route.map(name).join(' → ') }}</p>
     <ol>
       <li v-for="(stop, i) in b.stops" :key="i">
-        <span>第 {{ stop.day }} 天 · {{ name(stop.place) }}</span
+        <span>{{ t('第 {0} 天 · {1}', stop.day, name(stop.place)) }}</span
         ><b>{{ stop.name }} · {{ verbs[stop.verb] ?? stop.verb }}</b>
       </li>
     </ol>

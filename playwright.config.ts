@@ -9,6 +9,7 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: observer,
+    locale: 'zh-CN',
     viewport: { width: 1280, height: 800 },
     launchOptions: {
       // Use the software WebGL backend in both headless CI and local runs.

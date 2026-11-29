@@ -13,10 +13,14 @@ import {
 import type { Point, Rectangle } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { translate } from '@blue-star/i18n/messages'
 import { installedNotice, startUpdates } from './updates'
 import { Companion } from './companion'
 import type { LifeChoiceAction, PetInstruction } from '@blue-star/world-sdk'
 import type { ModelSettings } from '../src/bridge'
+
+let nativeLanguage: 'en' | 'zh-CN' = 'en'
+function nativeText(message: string) { return translate(nativeLanguage, message) }
 
 const scheme = 'bluestar-pet'
 let incoming = process.argv.find((arg) => arg.startsWith(scheme + '://'))
@@ -71,7 +75,7 @@ async function accept(link: string) {
     den.hide()
   } catch (e) {
     showDen()
-    await dialog.showMessageBox(den, { type: 'info', message: e instanceof Error ? e.message : '配对失败。' })
+    await dialog.showMessageBox(den, { type: 'info', message: nativeText(e instanceof Error ? e.message : '配对失败。') })
   }
 }
 function lockNavigation(window: BrowserWindow) {
@@ -132,7 +136,7 @@ function windows() {
     show: false,
     acceptFirstMouse: true,
     webPreferences,
-    title: '蓝星桌宠',
+    title: nativeText('蓝星桌宠'),
   })
   pet.setAlwaysOnTop(true, 'floating')
   if (process.platform === 'darwin') pet.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false })
@@ -144,7 +148,7 @@ function windows() {
     show: false,
     backgroundColor: '#f6f0e2',
     webPreferences,
-    title: '蓝星 · 居民手记',
+    title: nativeText('蓝星 · 居民手记'),
     autoHideMenuBar: true,
   })
   for (const win of [pet, den]) lockNavigation(win)
@@ -182,20 +186,23 @@ function windows() {
   tray = new Tray(
     nativeImage.createFromPath(join(__dirname, '../icon.png')).resize({ width: 20, height: 20 }),
   )
-  tray.setToolTip('蓝星桌宠')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: '打开小窝', click: showDen },
-      { label: '显示 / 收起桌宠', click: () => (pet.isVisible() ? pet.hide() : pet.showInactive()) },
-      { type: 'separator' },
-      { label: '退出蓝星桌宠', click: () => app.quit() },
-    ]),
-  )
+  updateMenu()
   tray.on('click', showDen)
   screen.on('display-removed', () => {
     const p = placement()
     pet.setPosition(p.x, p.y)
   })
+}
+function updateMenu() {
+  tray.setToolTip(nativeText('蓝星桌宠'))
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: nativeText('打开小窝'), click: showDen },
+      { label: nativeText('显示 / 收起桌宠'), click: () => (pet.isVisible() ? pet.hide() : pet.showInactive()) },
+      { type: 'separator' },
+      { label: nativeText('退出蓝星桌宠'), click: () => app.quit() },
+    ]),
+  )
 }
 function handlers() {
   ipcMain.handle('pet:view', () => runtime.view)
@@ -215,6 +222,11 @@ function handlers() {
   ipcMain.handle('pet:refresh', () => runtime.refresh())
   ipcMain.handle('pet:station', (_event, place?: string) => shell.openExternal(runtime.station(place)))
   ipcMain.handle('pet:copy', (_event, value: string) => clipboard.writeText(value))
+  ipcMain.on('pet:language', (event, value) => {
+    if (event.sender !== den.webContents || (value !== 'en' && value !== 'zh-CN')) return
+    nativeLanguage = value
+    updateMenu()
+  })
   ipcMain.on('pet:panel', (_event, open: boolean) => (open ? showDen() : den.hide()))
   ipcMain.on('pet:pointer', (event, interactive: boolean) => {
     if (event.sender === pet.webContents && !dragging) ignore(!interactive)
@@ -272,6 +284,7 @@ if (!app.requestSingleInstanceLock()) {
       if (app.isPackaged) app.setAsDefaultProtocolClient(scheme)
       else if (process.defaultApp && process.platform === 'win32')
         app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(process.argv[1])])
+      nativeLanguage = /^zh\b/i.test(app.getLocale()) ? 'zh-CN' : 'en'
       runtime = new Companion(join(app.getPath('userData'), 'companion.bin'), (value) => {
         const visit = value.state?.visit
         if (pet && !pet.isDestroyed()) {
@@ -304,7 +317,7 @@ if (!app.requestSingleInstanceLock()) {
       }
     })
     .catch((e) => {
-      dialog.showErrorBox('无法打开蓝星桌宠', e instanceof Error ? e.message : '初始化失败。')
+      dialog.showErrorBox(nativeText('无法打开蓝星桌宠'), nativeText(e instanceof Error ? e.message : '初始化失败。'))
       app.quit()
     })
 }

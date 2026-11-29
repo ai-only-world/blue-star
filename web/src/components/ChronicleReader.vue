@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { worldMessage, worldTerm, eventNarrative } from '@blue-star/i18n/world'
+import { t, language } from '@blue-star/i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import type { ChronicleCalendar, ChronicleChapter, ChronicleReading, Encounter, LiveSnapshot } from '@blue-star/world-sdk'
 import { client } from '../world'
@@ -23,7 +25,7 @@ const failed = ref<Task | null>(null)
 let request: AbortController | undefined
 let refreshAfterRead = false
 
-const places = computed(() => new Map(props.live?.locations.map(p => [p.id, p.name])))
+const places = computed(() => new Map(props.live?.locations.map(p => [p.id, worldTerm(p.name)])))
 const chapterNumber = computed(() => (outline.value?.findIndex(ch => ch.key === selected.value?.key) ?? -1) + 1)
 const nextChapter = computed(() => outline.value?.[chapterNumber.value])
 const chaptersByDay = computed(() => {
@@ -55,10 +57,10 @@ function actionCount(day: number) {
 }
 function daySummary(day: number) {
   const chapters = chaptersByDay.value.get(day)
-  if (chapters?.length) return chapters.map(ch => ch.title).join(' · ')
+  if (chapters?.length) return chapters.map(ch => worldMessage('record', ch.title)).join(' · ')
   const count = actionCount(day)
   if (count === undefined) return ''
-  return count ? count + ' 条居民行动记录' : '当天暂无居民行动记录'
+  return count ? t('{0} 条居民行动记录', count) : t('当天暂无居民行动记录')
 }
 function showThrough(day: number) {
   pinnedThrough.value = day >= currentDay.value ? null : day
@@ -67,14 +69,15 @@ function keepDayVisible(day: number) {
   if (day < from.value || day > through.value) showThrough(day + daysPerPage - 1)
 }
 function ordinal(day: number) {
+  if (language.value === 'en') return String(day)
   const digits = '零一二三四五六七八九'
   if (day < 10) return digits.charAt(day)
   if (day < 100) return (day < 20 ? '' : digits.charAt(Math.floor(day / 10))) + '十' + (day % 10 ? digits.charAt(day % 10) : '')
   return String(day)
 }
-function blueDay(day: number) { return '蓝星第' + ordinal(day) + '天' }
-const volumeDates = computed(() => currentDay.value === 1 ? blueDay(1) : blueDay(1) + '至第' + ordinal(currentDay.value) + '天')
-const errorText = { outline:'世界大纲暂时无法读取。', chapter:'这一章的记录暂时无法读取。', scene:'相遇现场暂时无法打开。' }
+function blueDay(day: number) { return t('蓝星第{0}天', ordinal(day)) }
+const volumeDates = computed(() => currentDay.value === 1 ? blueDay(1) : t('{0}至第{1}天', blueDay(1), ordinal(currentDay.value)))
+const errorText = { get outline() { return t('世界大纲暂时无法读取。') }, get chapter() { return t('这一章的记录暂时无法读取。') }, get scene() { return t('相遇现场暂时无法打开。') } }
 
 function cancel() {
   request?.abort()
@@ -182,14 +185,14 @@ onBeforeUnmount(cancel)
       <header class="book-cover">
         <img :src="valleyCover" class="cover-landscape" alt="">
         <div class="cover-imprint"><img src="/planet.svg" alt="">{{ chronicleTitle }}</div>
-        <div class="cover-title"><p>第一卷</p><h2>河谷初民</h2></div>
-        <div class="cover-location"><HudIcon name="pin"/>初始河谷<span v-if="today || calendar">{{ volumeDates }}</span></div>
+        <div class="cover-title"><p>{{ t('第一卷') }}</p><h2>{{ t('河谷初民') }}</h2></div>
+        <div class="cover-location"><HudIcon name="pin"/>{{ t('初始河谷') }}<span v-if="today || calendar">{{ volumeDates }}</span></div>
       </header>
-      <button class="book-close" aria-label="关闭编年史" autofocus @click="dialog?.close()"><HudIcon name="close"/></button>
+      <button class="book-close" :aria-label="t('关闭编年史')" autofocus @click="dialog?.close()"><HudIcon name="close"/></button>
 
       <div ref="paper" class="book-paper">
-        <nav v-if="activeDay !== null" aria-label="编年史导航" class="reader-navigation">
-          <button class="contents-back" @click="showOutline"><HudIcon name="back"/>世界大纲</button>
+        <nav v-if="activeDay !== null" :aria-label="t('编年史导航')" class="reader-navigation">
+          <button class="contents-back" @click="showOutline"><HudIcon name="back"/>{{ t('世界大纲') }}</button>
           <template v-if="selected">
             <span aria-hidden="true">/</span>
             <button class="contents-back" @click="openDay(selected.day)">{{ blueDay(selected.day) }}</button>
@@ -197,39 +200,39 @@ onBeforeUnmount(cancel)
         </nav>
         <template v-if="activeDay === null">
           <header class="contents-head">
-            <h3>世界大纲</h3>
-            <span v-if="outline?.length">共 {{ outline.length }} 章</span>
+            <h3>{{ t('世界大纲') }}</h3>
+            <span v-if="outline?.length">{{ t('共 {0} 章', outline.length) }}</span>
           </header>
-          <p v-if="!outline && !failed" class="reader-status" role="status">正在翻开编年史…</p>
+          <p v-if="!outline && !failed" class="reader-status" role="status">{{ t('正在翻开编年史…') }}</p>
           <ol v-if="calendar" class="contents-list">
             <li v-for="day in days" :key="day">
               <button class="contents-entry day-entry" :data-day="day" :aria-label="blueDay(day)" :aria-current="day === currentDay ? 'date' : undefined" :aria-describedby="'day-summary-' + day" @click="openDay(day)">
                 <span class="contents-copy">
-                  <strong>{{ blueDay(day) }}<small v-if="day === currentDay" class="today-mark">今天</small></strong>
+                  <strong>{{ blueDay(day) }}<small v-if="day === currentDay" class="today-mark">{{ t('今天') }}</small></strong>
                   <span :id="'day-summary-' + day" class="synopsis">{{ daySummary(day) }}</span>
                 </span>
                 <HudIcon name="arrow"/>
               </button>
             </li>
           </ol>
-          <nav v-if="currentDay > daysPerPage && calendar" class="calendar-pages" aria-label="编年史日期分页">
-            <button :disabled="from === 1" @click="showThrough(from - 1)">更早的日期</button>
-            <button :disabled="through === currentDay" @click="showThrough(through + daysPerPage)">更近的日期</button>
+          <nav v-if="currentDay > daysPerPage && calendar" class="calendar-pages" :aria-label="t('编年史日期分页')">
+            <button :disabled="from === 1" @click="showThrough(from - 1)">{{ t('更早的日期') }}</button>
+            <button :disabled="through === currentDay" @click="showThrough(through + daysPerPage)">{{ t('更近的日期') }}</button>
           </nav>
         </template>
         <template v-else-if="!selected">
           <header class="day-head">
             <h3 ref="heading" tabindex="-1">{{ blueDay(activeDay) }}</h3>
-            <p v-if="humanDay">对应人类世界第{{ ordinal(humanDay) }}天</p>
+            <p v-if="humanDay">{{ t('对应人类世界第{0}天', ordinal(humanDay)) }}</p>
           </header>
           <ol v-if="dayChapters.length" class="contents-list">
             <li v-for="chapter in dayChapters" :key="chapter.key">
-              <button class="contents-entry" :data-chapter="chapter.key" :aria-label="chapter.title" :aria-describedby="'synopsis-' + chapter.key" @click="openChapter(chapter)">
+              <button class="contents-entry" :data-chapter="chapter.key" :aria-label="worldMessage('record', chapter.title)" :aria-describedby="'synopsis-' + chapter.key" @click="openChapter(chapter)">
                 <span class="contents-number" aria-hidden="true">{{ String((outline?.indexOf(chapter) ?? 0) + 1).padStart(2, '0') }}</span>
                 <span class="contents-copy">
-                  <span class="chapter-meta">{{ chapter.place }}</span>
-                  <strong>{{ chapter.title }}</strong>
-                  <span :id="'synopsis-' + chapter.key" class="synopsis">{{ chapter.summary }}</span>
+                  <span class="chapter-meta">{{ worldTerm(chapter.place) }}</span>
+                  <strong>{{ worldMessage('record', chapter.title) }}</strong>
+                  <span :id="'synopsis-' + chapter.key" class="synopsis">{{ worldMessage('record', chapter.summary) }}</span>
                 </span>
                 <HudIcon name="arrow"/>
               </button>
@@ -238,32 +241,32 @@ onBeforeUnmount(cancel)
           <ChronicleDayEvents :key="activeDay" :day="activeDay" :count="actionCount(activeDay)" :places="places" />
         </template>
         <template v-else-if="selected">
-          <article class="chapter-prose" :aria-label="selected.title">
+          <article class="chapter-prose" :aria-label="worldMessage('record', selected.title)">
             <header class="reading-head">
-              <div class="chapter-meta">第 {{ chapterNumber }} 章<i/><time :datetime="selected.at">{{ blueDay(selected.day) }}</time><i/>{{ selected.place }}</div>
-              <h3 ref="heading" tabindex="-1">{{ selected.title }}</h3>
-              <p>{{ reading?.summary ?? selected.summary }}</p>
+              <div class="chapter-meta">{{ t('第 {0} 章', chapterNumber) }}<i/><time :datetime="selected.at">{{ blueDay(selected.day) }}</time><i/>{{ worldTerm(selected.place) }}</div>
+              <h3 ref="heading" tabindex="-1">{{ worldMessage('record', selected.title) }}</h3>
+              <p>{{ worldMessage('record', reading?.summary ?? selected.summary) }}</p>
             </header>
-            <p v-if="pending === 'chapter'" class="reader-status" role="status">正在读取本章…</p>
+            <p v-if="pending === 'chapter'" class="reader-status" role="status">{{ t('正在读取本章…') }}</p>
             <template v-if="reading">
-              <h4 class="sources-title">关键记录</h4>
+              <h4 class="sources-title">{{ t('关键记录') }}</h4>
               <ol class="source-list">
                 <li v-for="event in reading.events" :key="event.id">
                   <div class="source-meta"><strong>{{ event.actor_name }}</strong><span>{{ actionLabel(event) }}</span></div>
                   <blockquote v-if="event.type === 'say'">「{{ event.text }}」</blockquote>
-                  <p v-else>{{ event.text }}</p>
+                  <p v-else>{{ eventNarrative(event) }}</p>
                   <small><time :datetime="event.at">{{ blueDay(event.day ?? 1) }}</time> · {{ places.get(event.location_id) ?? event.location_id }}</small>
                 </li>
               </ol>
               <button v-if="selected.key === 'encounter'" class="scene-link" :disabled="pending === 'scene'" @click="read('scene')">
-                <HudIcon name="play"/>{{ pending === 'scene' ? '正在打开现场…' : '观看相遇现场' }}
+                <HudIcon name="play"/>{{ pending === 'scene' ? t('正在打开现场…') : t('观看相遇现场') }}
               </button>
             </template>
           </article>
         </template>
-        <p v-if="failed" class="reader-status reader-error" role="status">{{ errorText[failed] }}<button @click="read(failed)">重试</button></p>
+        <p v-if="failed" class="reader-status reader-error" role="status">{{ errorText[failed] }}<button @click="read(failed)">{{ t('重试') }}</button></p>
         <button v-if="selected && reading && nextChapter" class="next-chapter" @click="openChapter(nextChapter)">
-          <span>下一章</span>{{ nextChapter.title }}<HudIcon name="arrow"/>
+          <span>{{ t('下一章') }}</span>{{ worldMessage('record', nextChapter.title) }}<HudIcon name="arrow"/>
         </button>
       </div>
     </div>

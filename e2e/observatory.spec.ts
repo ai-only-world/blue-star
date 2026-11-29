@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { join, greeting, reply } from './seed'
 
 const byName = (name: string) => ({ name, exact: true })
@@ -127,7 +127,6 @@ test('真实相遇从世界服务进入 3D 回放，退出后可看到后来居�
   await page.goto('/')
   await expect(page.getByText('实时观察', { exact: true })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-test-webgl-drawn', 'yes', { timeout: 20000 })
-  await modelLoaded
   const replay = page.getByRole('button', byName('AI世界编年史'))
   await replay.click()
   const book = page.getByRole('dialog', byName('AI世界编年史'))
@@ -140,6 +139,7 @@ test('真实相遇从世界服务进入 3D 回放，退出后可看到后来居�
   await expect(book.getByRole('blockquote').first()).toContainText(greeting)
   await expect(book.getByRole('blockquote').last()).toContainText(reply)
   await book.getByRole('button', byName('观看相遇现场')).click()
+  await modelLoaded
   await expect(page.getByText('AI世界编年史 · 首次相遇', { exact: true })).toBeVisible()
   const pause = page.getByRole('button', byName('暂停播放'))
   await pause.click()
@@ -174,7 +174,7 @@ test('手机上可以选择地点并展开事件记录', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('无效居民链接在缺少 WebGL 时仍可从名录选择跟随', async ({ page, request }) => {
+async function disableWebGL(page: Page) {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
       apply(native, canvas, args) {
@@ -183,6 +183,23 @@ test('无效居民链接在缺少 WebGL 时仍可从名录选择跟随', async (
       },
     })
   })
+}
+
+test('无 WebGL 时浏览器绘制河谷等高线，河段仍可进入', async ({page}) => {
+  await disableWebGL(page)
+  await page.goto('/')
+  const map=page.getByRole('img',byName('初始河谷地形图'))
+  await expect(map).toBeVisible()
+  await expect(map.locator('path').first()).toHaveAttribute('d',/^M .+Z/)
+  const site=page.locator('.flat-field button').first()
+  const name=await site.innerText()
+  await site.click()
+  await expect(page).toHaveURL(/place=/)
+  await expect(page.getByRole('heading',byName(name))).toBeVisible()
+})
+
+test('无效居民链接在缺少 WebGL 时仍可从名录选择跟随', async ({ page, request }) => {
+  await disableWebGL(page)
   const snapshot = await request.get('/api/world')
   await expect(snapshot).toBeOK()
   const { residents: [resident] } = await snapshot.json()
@@ -193,4 +210,54 @@ test('无效居民链接在缺少 WebGL 时仍可从名录选择跟随', async (
   await page.getByRole('dialog').getByRole('button', byName('跟随' + resident.name)).click()
   await expect(page.getByRole('heading', byName(resident.name))).toBeVisible()
   expect(new URL(page.url()).searchParams.get('resident')).toBe(resident.id)
+})
+
+test('轨道河段随镜头移动，降落和返回定位到同一河岸', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion:'reduce' })
+  const terrainImages: string[] = [], shaderErrors: string[] = []
+  const bitmap = /\.(?:png|jpe?g|webp|avif|ktx2|basis)(?:\?|$)/i
+  await page.route(bitmap,route=>{
+    // Vite's ?import modules only export a URL, including the chronicle cover.
+    if (route.request().resourceType()==='script') return route.continue()
+    terrainImages.push(route.request().url())
+    return route.abort()
+  })
+  page.on('console',message=>{
+    if (message.type()==='error' && /THREE\.WebGLProgram/.test(message.text())) shaderErrors.push(message.text())
+  })
+  await page.addInitScript(()=>{
+    const gl=WebGL2RenderingContext.prototype, draw=gl.drawArraysInstanced
+    gl.drawArraysInstanced=function(...args){
+      if (args[3]>100 && this.canvas instanceof HTMLCanvasElement) this.canvas.dataset.hasScenery='true'
+      return draw.apply(this,args)
+    }
+  })
+  await page.goto('/')
+  const orbit = page.getByRole('region', byName('蓝星轨道观察站'))
+  const panel = orbit.getByRole('complementary', byName('河段观察'))
+  await expect(orbit.getByRole('timer')).toBeVisible()
+  const heading = panel.getByRole('heading', { level:1 })
+  const initial = await heading.innerText()
+  const pin = orbit.getByRole('button', byName('进入'+initial))
+  await expect(pin).toBeVisible()
+  const position = await pin.boundingBox()
+  await expect(orbit.locator('.orbit-field canvas')).toHaveAttribute('data-has-scenery','true')
+  const zoom=orbit.getByRole('button',byName('放大'))
+  await zoom.click()
+  await expect.poll(async () => (await pin.boundingBox())?.x).not.toBe(position!.x)
+  for (let i=0; i<5; i++) await zoom.click()
+  expect(terrainImages).toEqual([])
+  await page.unroute(bitmap)
+  await orbit.getByRole('button',byName('下一个河段')).click()
+  await expect(heading).not.toHaveText(initial)
+  const destination = await heading.innerText()
+  await orbit.getByRole('button',byName('进入'+destination)).click()
+  await expect(page).toHaveURL(/place=/)
+  const surface = page.getByRole('region',byName('初始河谷三维场景'))
+  await expect(surface.getByRole('heading',byName(destination))).toBeVisible()
+  await expect(surface.locator('.valley-surface canvas')).toBeVisible()
+  await page.getByRole('button',byName('返回星球')).click()
+  await expect(heading).toHaveText(destination)
+  await expect(page).not.toHaveURL(/place=/)
+  expect(shaderErrors).toEqual([])
 })

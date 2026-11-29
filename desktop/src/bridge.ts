@@ -19,6 +19,7 @@ export interface DesktopView {
   model: { url: string; name: string; hasKey: boolean }
 }
 export interface PetBridge {
+  setLanguage(value: 'en' | 'zh-CN'): void
   releaseNotes(listener: (note: string | null) => void): () => void
   view(): Promise<DesktopView>
   updates(listener: (view: DesktopView) => void): () => void

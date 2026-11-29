@@ -12,15 +12,16 @@ import (
 // Choices accompany only a resident's own view. The action handler checks
 // the current world again when the resident acts, including after a retry.
 type LifeEntry struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Text    string `json:"text"`
-	Place   string `json:"place,omitempty"`
-	Actor   string `json:"actor,omitempty"`
-	Parent  string `json:"parent,omitempty"`
-	Related string `json:"related,omitempty"`
-	Day     int64  `json:"day,omitempty"`
+	Ford    *fordBattle `json:"ford,omitempty"`
+	ID      string      `json:"id"`
+	Kind    string      `json:"kind"`
+	Title   string      `json:"title"`
+	Text    string      `json:"text"`
+	Place   string      `json:"place,omitempty"`
+	Actor   string      `json:"actor,omitempty"`
+	Parent  string      `json:"parent,omitempty"`
+	Related string      `json:"related,omitempty"`
+	Day     int64       `json:"day,omitempty"`
 }
 
 type LifeChoice struct {
@@ -43,6 +44,8 @@ type lifeAction func(context.Context, *sql.Tx, Resident, Action, *Event) error
 func lifeHandler(kind string) lifeAction {
 	group, _, _ := strings.Cut(kind, "_")
 	switch group {
+	case "ford":
+		return fordAction
 	case "legacy":
 		return legacyAction
 	case "work":
@@ -70,7 +73,7 @@ func validateLifeInput(a Action) error {
 func readLife(ctx context.Context, tx *sql.Tx, r *Resident, clock Clock) (LifeView, error) {
 	view := LifeView{Entries: []LifeEntry{}, Choices: []LifeChoice{}}
 	for _, read := range []func(context.Context, *sql.Tx, *Resident, int64, *LifeView) error{
-		workshopView, rivergameView, riverlifeView, keepsakeView, riverstoryView, legacyView,
+		fordView, workshopView, rivergameView, riverlifeView, keepsakeView, riverstoryView, legacyView,
 	} {
 		if err := read(ctx, tx, r, clock.Day, &view); err != nil {
 			return LifeView{}, err

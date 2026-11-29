@@ -14,7 +14,7 @@ export function useObservatory() {
     const second = worldSecond.value
     if (second === null) return null
     const parts = [Math.floor(second / 3600) % 24, Math.floor(second / 60) % 60, second % 60]
-    return { day: 1 + Math.floor(second / 86400), time: parts.map(n => String(n).padStart(2, '0')).join(':') }
+    return { day: 1 + Math.floor(second / 86400), fraction: (second % 86400) / 86400, time: parts.map(n => String(n).padStart(2, '0')).join(':') }
   })
   const replay = usePlayback()
   const mode = computed(() => replay.clip.value ? 'replay' as const : 'live' as const)

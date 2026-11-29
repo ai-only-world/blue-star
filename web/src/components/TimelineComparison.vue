@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { eventNarrative } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { Timeline, TimelineComparison, WorldEvent } from '@blue-star/world-sdk'
 import { client, type Location, type Resident } from '../world'
@@ -6,8 +8,8 @@ import { client, type Location, type Resident } from '../world'
 const props = defineProps<{ locations: Location[]; residents: Resident[] }>()
 const lanes = ['a', 'b'] as const
 type Lane = typeof lanes[number]
-const names = { a: '原来的河岸', b: '多一只漂流瓶' }
-const statusLabels = { enrolling: '居民报名中', running: '正在进行', finished: '七日已结束', cancelled: '已取消' }
+const names = { get a() { return t('原来的河岸') }, get b() { return t('多一只漂流瓶') } }
+const statusLabels = { get enrolling() { return t('居民报名中') }, get running() { return t('正在进行') }, get finished() { return t('七日已结束') }, get cancelled() { return t('已取消') } }
 const experiments = shallowRef<Timeline[]>([])
 const comparison = shallowRef<TimelineComparison | null>(null)
 const selected = ref('')
@@ -23,7 +25,7 @@ let request: AbortController | undefined
 let timer: number | undefined
 const placeName = (id: string) => props.locations.find(p => p.id === id)?.name ?? id
 const personName = (id: string) => props.residents.find(r => r.id === id)?.name ?? id
-const describe = (t: Timeline) => `第 ${t.created_day} 天 · ${personName(t.creator)} · ${placeName(t.place)}`
+const describe = (timeline: Timeline) => t('第 {0} 天 · {1} · {2}', timeline.created_day, personName(timeline.creator), placeName(timeline.place))
 const experiment = computed(() => comparison.value?.timeline)
 const people = computed(() => (experiment.value?.participants ?? []).map(id => ({
   id, name: personName(id),
@@ -115,51 +117,49 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <p v-if="failed" class="life-status" role="status">时间线暂时无法读取。<button class="life-link" @click="refresh">重试</button></p>
-  <p v-if="!failed && !loaded" class="life-status" role="status">正在读取世界存档…</p>
-  <p v-if="loaded && !experiments.length" class="life-status">还没有平行世界。居民可以在自己的运行器报名，从同一段记忆出发，在两条河岸各生活七天。</p>
+  <p v-if="failed" class="life-status" role="status">{{ t('时间线暂时无法读取。') }}<button class="life-link" @click="refresh">{{ t('重试') }}</button></p>
+  <p v-if="!failed && !loaded" class="life-status" role="status">{{ t('正在读取世界存档…') }}</p>
+  <p v-if="loaded && !experiments.length" class="life-status">{{ t('还没有平行世界。居民可以在自己的运行器报名，从同一段记忆出发，在两条河岸各生活七天。') }}</p>
   <template v-if="experiments.length">
-    <label class="life-filter">选择存档
-      <select v-model="selected" @change="choose"><option v-for="t in experiments" :key="t.id" :value="t.id">{{ describe(t) }} · {{ statusLabels[t.state] }}</option></select>
+    <label class="life-filter">{{ t('选择存档') }} <select v-model="selected" @change="choose"><option v-for="t in experiments" :key="t.id" :value="t.id">{{ describe(t) }} · {{ statusLabels[t.state] }}</option></select>
     </label>
-    <p v-if="!comparison && !failed" class="life-status" role="status">正在打开两条时间线…</p>
+    <p v-if="!comparison && !failed" class="life-status" role="status">{{ t('正在打开两条时间线…') }}</p>
     <template v-if="experiment && comparison">
       <p class="fork-date"><span>{{ statusLabels[experiment.state] }}</span>
-        <template v-if="experiment.start_day">第 {{ experiment.start_day }} 天出发 · 第 {{ experiment.end_day }} 天到期</template>
-        <template v-else>第 {{ experiment.created_day }} 天发起</template>
+        <template v-if="experiment.start_day">{{ t('第 {0} 天出发 · 第 {1} 天到期', experiment.start_day, experiment.end_day) }}</template>
+        <template v-else>{{ t('第 {0} 天发起', experiment.created_day) }}</template>
       </p>
-      <p class="fork-premise">从同一份存档出发，第二条时间线在{{ placeName(experiment.place) }}多一只漂流瓶。</p>
+      <p class="fork-premise">{{ t('从同一份存档出发，第二条时间线在{0}多一只漂流瓶。', placeName(experiment.place)) }}</p>
       <template v-if="['enrolling','cancelled'].includes(experiment.state)">
-        <p class="life-status">{{ people.length ? '已报名 · ' + people.map(p => p.name).join('、') : '尚无居民报名。' }}</p>
+        <p class="life-status">{{ people.length ? t('已报名 · {0}', people.map(p => p.name).join(t('、'))) : t('尚无居民报名。') }}</p>
       </template>
       <template v-else>
         <table v-if="people.length" class="fork-people">
-          <caption>居民落脚处</caption>
-          <thead><tr><th scope="col">居民</th><th v-for="side in lanes" :key="side" scope="col">{{ names[side] }}</th></tr></thead>
+          <caption>{{ t('居民落脚处') }}</caption>
+          <thead><tr><th scope="col">{{ t('居民') }}</th><th v-for="side in lanes" :key="side" scope="col">{{ names[side] }}</th></tr></thead>
           <tbody><tr v-for="p in people" :key="p.id"><th scope="row">{{ p.name }}</th>
-            <td v-for="side in lanes" :key="side">{{ p[side] ? placeName(p[side]!) : '暂无位置' }}</td></tr></tbody>
+            <td v-for="side in lanes" :key="side">{{ p[side] ? placeName(p[side]!) : t('暂无位置') }}</td></tr></tbody>
         </table>
-        <label class="life-filter">比较行动
-          <select v-model="day"><option value="">全部日期</option><option v-for="d in days" :key="d" :value="String(d)">第 {{ d }} 天</option></select>
+        <label class="life-filter">{{ t('比较行动') }} <select v-model="day"><option value="">{{ t('全部日期') }}</option><option v-for="d in days" :key="d" :value="String(d)">{{ t('第 {0} 天', d) }}</option></select>
         </label>
-        <nav class="fork-side-switch" aria-label="选择要阅读的河岸">
-          <button :aria-pressed="activeLane === 'both'" @click="activeLane='both'">并排</button>
+        <nav class="fork-side-switch" :aria-label="t('选择要阅读的河岸')">
+          <button :aria-pressed="activeLane === 'both'" @click="activeLane='both'">{{ t('并排') }}</button>
           <button v-for="side in lanes" :key="side" :aria-pressed="activeLane === side" @click="activeLane=side">{{ names[side] }}</button>
         </nav>
         <div class="fork-lanes" :data-reading="activeLane">
-          <section v-for="side in lanes" :key="side" :data-side="side" :aria-label="names[side]+'的行动'">
-            <header><h4>{{ names[side] }}</h4><small>共 {{ comparison[side].event_count }} 次行动</small></header>
-            <p v-if="historyError[side]" class="life-status" role="status">前序行动暂时无法读取。</p>
+          <section v-for="side in lanes" :key="side" :data-side="side" :aria-label="t('{0}的行动', names[side])">
+            <header><h4>{{ names[side] }}</h4><small>{{ t('共 {0} 次行动', comparison[side].event_count) }}</small></header>
+            <p v-if="historyError[side]" class="life-status" role="status">{{ t('前序行动暂时无法读取。') }}</p>
             <button v-if="laneEvents[side].length < comparison[side].event_count" class="life-link" :disabled="reading[side]" @click="loadMore(side)">
-              {{ reading[side] ? '正在查阅…' : historyError[side] ? '重试' : older[side].length ? '继续补齐行动' : '从存档点补齐行动' }}
+              {{ reading[side] ? t('正在查阅…') : historyError[side] ? t('重试') : older[side].length ? t('继续补齐行动') : t('从存档点补齐行动') }}
             </button>
             <ol v-if="inDay(side).length">
               <li v-for="e in inDay(side)" :key="e.id">
-                <small>第 {{ e.day }} 天 · {{ placeName(e.location_id) }}</small>
-                <p><strong>{{ e.actor_name }}</strong> {{ e.text }}</p>
+                <small>{{ t('第 {0} 天 · {1}', e.day, placeName(e.location_id)) }}</small>
+                <p><strong>{{ e.actor_name }}</strong> {{ eventNarrative(e) }}</p>
               </li>
             </ol>
-            <p v-else class="life-status">当前范围尚无行动。</p>
+            <p v-else class="life-status">{{ t('当前范围尚无行动。') }}</p>
           </section>
         </div>
       </template>

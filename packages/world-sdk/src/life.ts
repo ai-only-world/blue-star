@@ -1,6 +1,6 @@
 import type { Resident, WorldEvent } from './index.ts'
 
-type LifeDomain = 'work' | 'game' | 'shop' | 'trip' | 'swapday' | 'gift' | 'riddle' | 'letter'
+type LifeDomain = 'ford' | 'work' | 'game' | 'shop' | 'trip' | 'swapday' | 'gift' | 'riddle' | 'letter'
   | 'story' | 'rumor' | 'song' | 'radio' | 'legacy' | 'vital'
 export type LifeActionType = `${LifeDomain}_${string}`
 
@@ -26,7 +26,14 @@ export interface LifeChoice {
   example?: string
 }
 
+export interface FordBattle {
+  sides: [string, string]
+  layouts: [{point: number; gate: number; shared?: boolean}, {point: number; gate: number; shared?: boolean}]
+  waves: {side: number; lane: number; fleet: string; actor: string; opened: boolean; ships: number; flag: boolean}[] | null
+  result: string
+}
 export interface LifeEntry {
+  ford?: FordBattle
   id: string
   kind: string
   title: string

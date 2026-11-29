@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { createGrove } from './grove'
+import { longitudinalPosition } from './riverAtlas'
 
 const TAU = Math.PI * 2
 const clamp = T.MathUtils.clamp
@@ -51,36 +52,7 @@ export function shallowWaterPoint(z: number) {
 function trailX(z: number) {
   return riverX(z) + riverWidth(z) + 4.9 + 0.74 * Math.sin(z / 4.8)
 }
-const stops = [
-  { id: 'spring', x: 19, y: 18, z: -43 },
-  { id: 'shoal', x: 41, y: 32, z: -19 },
-  { id: 'bend', x: 51, y: 51, z: 2 },
-  { id: 'reeds', x: 72, y: 65, z: 24 },
-  { id: 'mouth', x: 82, y: 84, z: 41 },
-]
 type SiteCoordinate = { id: string; x: number; y: number }
-// Project published atlas coordinates onto this scene's river, preserving
-// along-bank distance regardless of the identifier chosen by a world author.
-function longitudinalPosition(id: string, locations?: readonly SiteCoordinate[]) {
-  const place = locations?.find((p) => p.id === id)
-  if (!place) return stops.find((p) => p.id === id)?.z ?? 2
-  let nearest = Infinity,
-    best = 2
-  for (let i = 1; i < stops.length; i++) {
-    const a = stops[i - 1],
-      b = stops[i],
-      dx = b.x - a.x,
-      dy = b.y - a.y
-    const projection = ((place.x - a.x) * dx + (place.y - a.y) * dy) / (dx * dx + dy * dy)
-    const t = clamp(projection, i === 1 ? -0.45 : 0, i === stops.length - 1 ? 1.45 : 1)
-    const distance = (place.x - (a.x + t * dx)) ** 2 + (place.y - (a.y + t * dy)) ** 2
-    if (distance < nearest) {
-      nearest = distance
-      best = mix(a.z, b.z, t)
-    }
-  }
-  return best
-}
 function onTrail(z: number) {
   const x = trailX(z)
   return new T.Vector3(x, groundHeight(x, z), z)

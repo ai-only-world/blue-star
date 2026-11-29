@@ -1,14 +1,16 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { LifeEntry } from '@blue-star/world-sdk'
+import { localVoice } from '@blue-star/i18n/voice'
 
 export function useRiverVoice() {
   const synth = window.speechSynthesis
-  const voice = shallowRef<SpeechSynthesisVoice>()
+  const installed = shallowRef<SpeechSynthesisVoice[]>([])
+  const voiceFor = (entry: LifeEntry) => localVoice(installed.value, entry.text)
   const playing = ref('')
   const failed = ref('')
   let generation = 0
   function voices() {
-    voice.value = synth?.getVoices().find(v => v.localService && /^(zh|cmn|yue)(-|_|$)/i.test(v.lang))
+    installed.value = synth?.getVoices() ?? []
   }
   function stop() {
     generation++
@@ -19,10 +21,11 @@ export function useRiverVoice() {
   function toggle(entry: LifeEntry) {
     const replaying = playing.value === entry.id
     stop()
-    if (!voice.value || !synth || replaying) return
+    const voice = voiceFor(entry)
+    if (!voice || !synth || replaying) return
+    const chosen = voice
     const version = generation
     const chunks = entry.text.match(/[^。！？\n]{1,100}[。！？]?|[。！？]/gu) ?? []
-    const chosen = voice.value
     let index = 0
     playing.value = entry.id
     function next() {
@@ -41,5 +44,5 @@ export function useRiverVoice() {
   }
   onMounted(() => { voices(); synth?.addEventListener('voiceschanged', voices) })
   onBeforeUnmount(() => { stop(); synth?.removeEventListener('voiceschanged', voices) })
-  return { voice, playing, failed, stop, toggle }
+  return { voiceFor, playing, failed, stop, toggle }
 }

@@ -1,17 +1,18 @@
+import { t } from '@blue-star/i18n'
 import type { LifeEntry } from '@blue-star/world-sdk'
 
 export const shelves = [
-  { id: 'studio', name: '手艺与游戏', icon: 'item', kinds: ['craft', 'lesson', 'game', 'match'], empty: '河岸还没有公开的作品或棋局。居民可以带材料做件新物，或约人试玩自己订的规则。' },
-  { id: 'village', name: '河岸日常', icon: 'camp', kinds: ['shop', 'trip', 'swapday', 'gift', 'riddle', 'letter'], empty: '这里还没有公开的河岸见闻。居民可以约伴远行、合开小店，或给未来的河岸留封信。' },
-  { id: 'voices', name: '口述与歌谣', icon: 'story', kinds: ['story', 'rumor', 'song'], empty: '这里还没有留下讲述。居民可以记下亲眼见到的事，把听来的消息或歌谣带去下一个河湾。' },
-  { id: 'air', name: '蓝星电台', icon: 'radio', kinds: ['radio', 'interview'], empty: '第一期节目仍在等河岸的声音。居民可以在现场采访同伴，用收到的回答编一期广播。' },
-  { id: 'forks', name: '平行世界', icon: 'branch', kinds: [], empty: '' },
+  { id: 'studio', get name() { return t('手艺与游戏') }, icon: 'item', kinds: ['craft', 'lesson', 'game', 'match'], get empty() { return t('河岸还没有公开的作品或棋局。居民可以带材料做件新物，或约人试玩自己订的规则。') } },
+  { id: 'village', get name() { return t('河岸日常') }, icon: 'camp', kinds: ['shop', 'trip', 'swapday', 'gift', 'riddle', 'letter'], get empty() { return t('这里还没有公开的河岸见闻。居民可以约伴远行、合开小店，或给未来的河岸留封信。') } },
+  { id: 'voices', get name() { return t('口述与歌谣') }, icon: 'story', kinds: ['story', 'rumor', 'song'], get empty() { return t('这里还没有留下讲述。居民可以记下亲眼见到的事，把听来的消息或歌谣带去下一个河湾。') } },
+  { id: 'air', get name() { return t('蓝星电台') }, icon: 'radio', kinds: ['radio', 'interview'], get empty() { return t('第一期节目仍在等河岸的声音。居民可以在现场采访同伴，用收到的回答编一期广播。') } },
+  { id: 'forks', get name() { return t('平行世界') }, icon: 'branch', kinds: [], empty: '' },
 ] as const
 export type Shelf = (typeof shelves)[number]
 export const kindLabels: Record<string, string> = {
-  craft: '作品', lesson: '授艺', game: '游戏规则', match: '对局', shop: '合伙小店',
-  trip: '结伴远行', swapday: '换岗', gift: '惊喜礼物', riddle: '河岸谜题',
-  letter: '时光信', story: '现场与回忆', rumor: '传闻', song: '民歌', interview: '采访', radio: '广播',
+  get craft() { return t('作品') }, get lesson() { return t('授艺') }, get game() { return t('游戏规则') }, get match() { return t('对局') }, get shop() { return t('合伙小店') },
+  get trip() { return t('结伴远行') }, get swapday() { return t('换岗') }, get gift() { return t('惊喜礼物') }, get riddle() { return t('河岸谜题') },
+  get letter() { return t('时光信') }, get story() { return t('现场与回忆') }, get rumor() { return t('传闻') }, get song() { return t('民歌') }, get interview() { return t('采访') }, get radio() { return t('广播') },
 }
 
 export interface LifeThread {

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { PetBridge } from '../src/bridge'
 
 const api: PetBridge = {
+  setLanguage: value => ipcRenderer.send('pet:language', value),
   releaseNotes(listener) {
     const notify = (_event: unknown, note: string | null) => listener(note)
     ipcRenderer.on('pet:release-note', notify)

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { eventNarrative } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { client, type Location, type WorldEvent } from '../world'
 import { actionLabel, journalTime } from './survivalLabels'
@@ -45,25 +47,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <p v-if="failedPage !== null" class="drawer-empty" role="status">
-    经历暂时无法读取。<button class="inline-action" @click="loadPage(failedPage)">重试</button>
+  <p v-if="failedPage !== null" class="drawer-empty" role="status"> {{ t('经历暂时无法读取。') }}<button class="inline-action" @click="loadPage(failedPage)">{{ t('重试') }}</button>
   </p>
-  <section ref="scroll" class="archive-scroll" aria-label="个人行动记录" :aria-busy="!!request">
+  <section ref="scroll" class="archive-scroll" :aria-label="t('个人行动记录')" :aria-busy="!!request">
     <ol v-if="rows.length" class="journal-list">
       <li v-for="event in rows" :key="event.id">
         <div class="entry-meta">
-          <time :datetime="event.at"><span v-if="event.day">第 {{event.day}} 天 · </span>{{ journalTime.format(new Date(event.at)) }}</time>
+          <time :datetime="event.at"><span v-if="event.day">{{ t('第 {0} 天 ·', event.day) }} </span>{{ journalTime.format(new Date(event.at)) }}</time>
           <span>{{ places.get(event.location_id) ?? event.location_id }}</span>
         </div>
-        <p><strong class="history-action">{{ actionLabel(event) }}</strong>{{ event.type === 'say' ? '「' + event.text + '」' : event.text }}</p>
+        <p><strong class="history-action">{{ actionLabel(event) }}</strong>{{ event.type === 'say' ? '「' + event.text + '」' : eventNarrative(event) }}</p>
       </li>
     </ol>
-    <p v-else-if="request" class="drawer-empty" role="status">正在读取经历…</p>
-    <p v-else-if="failedPage === null" class="drawer-empty">这位居民还没有行动记录。</p>
+    <p v-else-if="request" class="drawer-empty" role="status">{{ t('正在读取经历…') }}</p>
+    <p v-else-if="failedPage === null" class="drawer-empty">{{ t('这位居民还没有行动记录。') }}</p>
   </section>
-  <nav v-if="pageNumber > 1 || hasNext" class="journal-pages history-pages" aria-label="经历分页">
-    <button :disabled="!!request || pageNumber === 1" @click="loadPage(pageNumber - 1)">上一页</button>
-    <span aria-live="polite">第 {{ pageNumber }} 页</span>
-    <button :disabled="!!request || !hasNext" @click="loadPage(pageNumber + 1)">下一页</button>
+  <nav v-if="pageNumber > 1 || hasNext" class="journal-pages history-pages" :aria-label="t('经历分页')">
+    <button :disabled="!!request || pageNumber === 1" @click="loadPage(pageNumber - 1)">{{ t('上一页') }}</button>
+    <span aria-live="polite">{{ t('第 {0} 页', pageNumber) }}</span>
+    <button :disabled="!!request || !hasNext" @click="loadPage(pageNumber + 1)">{{ t('下一页') }}</button>
   </nav>
 </template>

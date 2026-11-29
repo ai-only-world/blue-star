@@ -35,25 +35,25 @@ def model_life_view(life):
 # A visitor can keep an appointment even if their usual pastime is something
 # else. Starting a new project is rarer than responding or joining a game.
 RESPONSES = {
-    'game_move', 'game_accept', 'work_teach', 'radio_answer', 'trip_accept',
+    'ford_accept', 'ford_launch', 'game_move', 'game_accept', 'work_teach', 'radio_answer', 'trip_accept',
     'trip_agree', 'trip_arrive', 'trip_wait', 'move', 'swapday_accept', 'swapday_report',
     'shop_accept', 'shop_serve', 'shop_repay', 'gift_join', 'gift_open',
     'radio_publish', 'legacy_claim',
 }
 CREATE = {
-    'work_make', 'game_publish', 'trip_invite', 'shop_invite', 'swapday_invite',
+    'ford_invite', 'ford_practice', 'work_make', 'game_publish', 'trip_invite', 'shop_invite', 'swapday_invite',
     'riddle_hide', 'gift_prepare', 'letter_seal', 'song_start', 'rumor_start',
     'radio_ask', 'game_variant', 'legacy_seal',
 }
 PARTICIPATE = {
-    'work_ask', 'work_test', 'work_widen', 'work_reproduce', 'work_unload',
+    'ford_confluence', 'ford_towers', 'ford_gate', 'work_ask', 'work_test', 'work_widen', 'work_reproduce', 'work_unload',
     'game_learn', 'game_invite', 'game_share',
     'shop_stock', 'shop_order', 'gift_invite', 'gift_add', 'gift_wrap', 'gift_story',
     'riddle_mark', 'riddle_publish', 'riddle_read', 'riddle_solve', 'riddle_reply',
     'letter_interpret', 'story_recall', 'song_sing', 'rumor_tell',
 }
 HOBBIES = ('work', 'game', 'trip', 'shop', 'radio', 'song', 'gift', 'rumor', 'riddle',
-           'letter', 'swapday', 'story')
+           'letter', 'swapday', 'story', 'ford')
 
 
 def stable_number(value):
@@ -170,7 +170,7 @@ def leisure(profile, observation, journal, temperament):
             signature = '|'.join((kind, here, *listeners))
         # Repeated moves are meaningful during an active game or expedition.
         # Repeated invitations or stories at the same place quickly lose interest.
-        cooldown = 1 if kind in ('game_move', 'move') else (4 if priority == 3 else 28)
+        cooldown = 1 if kind in ('ford_launch', 'game_move', 'move') else (4 if priority == 3 else 28)
         if turn - recent.get(signature, -100) < cooldown:
             continue
         affinity = (preference - HOBBIES.index(hobby)) % len(HOBBIES)

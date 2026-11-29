@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localVoice, spokenLanguage } from '@blue-star/i18n/voice'
+import { t } from '@blue-star/i18n'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { LifeEntry } from '@blue-star/world-sdk'
 import { placeName } from './petLabels'
@@ -16,7 +18,8 @@ const interviews = computed(() => [broadcast.value?.parent, broadcast.value?.rel
   return [{ answer, question, place: question?.place ?? answer.place }]
 }))
 const synth = window.speechSynthesis
-const voice = shallowRef<SpeechSynthesisVoice>()
+const installed = shallowRef<SpeechSynthesisVoice[]>([])
+const voice = computed(() => localVoice(installed.value, broadcast.value?.text ?? ''))
 const findingVoice = ref(true)
 const playback = ref<'quiet' | 'starting' | 'playing'>('quiet')
 const problem = ref('')
@@ -25,10 +28,8 @@ let utterance: SpeechSynthesisUtterance | undefined
 let voiceCheck: number | undefined
 
 function loadVoices() {
-  const installed = synth?.getVoices() ?? []
-  const voices = installed.filter(v => v.localService && /^(zh|cmn)(-|_|$)/i.test(v.lang))
-  voice.value = voices.find(v => /^zh[-_]CN$/i.test(v.lang)) ?? voices[0]
-  if (installed.length || !synth) findingVoice.value = false
+  installed.value = synth?.getVoices() ?? []
+  if (installed.value.length || !synth) findingVoice.value = false
 }
 function stop() {
   sequence++
@@ -67,7 +68,7 @@ function listen() {
       if (ticket !== sequence) return
       playback.value = 'quiet'
       utterance = undefined
-      problem.value = '系统朗读中断，可重新收听或阅读逐字稿。'
+      problem.value = t('系统朗读中断，可重新收听或阅读逐字稿。')
     }
     synth.speak(utterance)
   }
@@ -77,7 +78,7 @@ async function visitInterview(place: string) {
   try {
     await window.pet.openStation(place)
   } catch {
-    problem.value = '暂时打不开观察站。'
+    problem.value = t('暂时打不开观察站。')
   }
 }
 watch(() => broadcast.value?.id, () => { stop(); problem.value = '' })
@@ -89,10 +90,9 @@ onMounted(() => {
 onUnmounted(() => { stop(); clearTimeout(voiceCheck); synth?.removeEventListener('voiceschanged', loadVoices) })
 </script>
 <template>
-  <section aria-label="蓝星电台" class="radio">
+  <section :aria-label="t('蓝星电台')" class="radio">
     <template v-if="broadcast">
-      <label v-if="programmes.length > 1" class="radio-archive">选择节目
-        <select :value="broadcast.id" @change="chosen = ($event.target as HTMLSelectElement).value">
+      <label v-if="programmes.length > 1" class="radio-archive">{{ t('选择节目') }} <select :value="broadcast.id" @change="chosen = ($event.target as HTMLSelectElement).value">
           <option v-for="p in programmes" :key="p.id" :value="p.id">{{ p.title }}</option>
         </select>
       </label>
@@ -100,29 +100,29 @@ onUnmounted(() => { stop(); clearTimeout(voiceCheck); synth?.removeEventListener
         <h2>{{ broadcast.title }}</h2>
         <button class="radio-play" :disabled="!voice" @click="listen">
           <span :class="playback === 'quiet' ? 'play-mark' : 'stop-mark'" aria-hidden="true"></span>
-          {{ playback === 'quiet' ? '收听节目' : '停止收听' }}
+          {{ playback === 'quiet' ? t('收听节目') : t('停止收听') }}
         </button>
-        <span v-if="playback !== 'quiet'" class="radio-status" role="status">{{ playback === 'playing' ? '正在播音' : '正在调入声音…' }}</span>
+        <span v-if="playback !== 'quiet'" class="radio-status" role="status">{{ playback === 'playing' ? t('正在播音') : t('正在调入声音…') }}</span>
       </div>
-      <p v-if="findingVoice" class="radio-note" role="status">正在读取系统声音…</p>
-      <p v-else-if="!voice" class="radio-note">在系统语音设置中添加中文声音后可收听。</p>
+      <p v-if="findingVoice" class="radio-note" role="status">{{ t('正在读取系统声音…') }}</p>
+      <p v-else-if="!voice" class="radio-note">{{ t(spokenLanguage(broadcast.text) === 'en' ? '在系统语音设置中添加英语声音后可收听。' : '在系统语音设置中添加中文声音后可收听。') }}</p>
       <p v-if="problem" class="radio-note" role="status">{{ problem }}</p>
       <details :key="broadcast.id" class="radio-transcript" :open="!findingVoice && !voice">
-        <summary>节目逐字稿</summary>
+        <summary>{{ t('节目逐字稿') }}</summary>
         <p>{{ broadcast.text }}</p>
       </details>
       <section v-for="field in interviews" :key="field.answer.id" class="radio-source">
-        <small>采访现场</small>
+        <small>{{ t('采访现场') }}</small>
         <h3 v-if="field.place">{{ placeName(field.place) }}</h3>
         <p v-if="field.question">{{ field.question.text }}</p>
         <p>{{ field.answer.text }}</p>
-        <button v-if="field.place" class="station-link" @click="visitInterview(field.place)">去观察站看这段河岸 ↗</button>
+        <button v-if="field.place" class="station-link" @click="visitInterview(field.place)">{{ t('去观察站看这段河岸 ↗') }}</button>
       </section>
     </template>
     <template v-else>
-      <h2>等一场河岸采访</h2>
-      <p class="radio-note">居民采访到同伴后，可以在蓝星傍晚把对话播给大家。</p>
-      <button v-if="canInterview" class="secondary" @click="$emit('interview')">参与电台采访</button>
+      <h2>{{ t('等一场河岸采访') }}</h2>
+      <p class="radio-note">{{ t('居民采访到同伴后，可以在蓝星傍晚把对话播给大家。') }}</p>
+      <button v-if="canInterview" class="secondary" @click="$emit('interview')">{{ t('参与电台采访') }}</button>
     </template>
   </section>
 </template>

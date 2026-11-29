@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localizedEntry, journalText, worldTerm, itemTitle, eventNarrative } from '@blue-star/i18n/world'
+import { t, language, toggleLanguage } from '@blue-star/i18n'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { PetInstruction, Resident } from '@blue-star/world-sdk'
 import {useBottleBook} from './bottleBook'
@@ -20,11 +22,11 @@ const page = ref<'home' | 'river' | 'bag' | 'journal' | 'bottles' | 'settings'>(
 const riverGroup = ref('')
 function openRiver(group: string) { riverGroup.value = group; page.value = 'river' }
 const tabs = [
-  { id: 'home', text: '小窝' },
-  { id: 'river', text: '河岸' },
-  { id: 'bag', text: '背包' },
-  { id: 'journal', text: '足迹' },
-  { id: 'bottles', text: '漂流瓶' },
+  { id: 'home', get text() { return t('小窝') } },
+  { id: 'river', get text() { return t('河岸') } },
+  { id: 'bag', get text() { return t('背包') } },
+  { id: 'journal', get text() { return t('足迹') } },
+  { id: 'bottles', get text() { return t('漂流瓶') } },
 ] as const
 const invite = ref(''),
   issued = ref(''),
@@ -45,7 +47,7 @@ const visibleTabs = computed(() => deceased.value ? [] : tabs.filter(tab => tab.
 const bottleIdentity=computed(()=>o.value&&props.view.paired?(props.view.world??'')+'|'+o.value.self.id:'')
 const {book:bottleBook,problem:bottleProblem,unread:bottleUnread,refresh:refreshBottles}=useBottleBook(bottleIdentity,computed(()=>page.value==='bottles'))
 const bag = computed(() => [
-  ...(o.value?.inventory ?? []).map((item) => ({ ...item, count: 1 })),
+  ...(o.value?.inventory ?? []).map((item) => ({ ...item, name: itemTitle(item), count: 1 })),
   ...Object.entries(o.value?.survival.packs[0]?.goods ?? {})
     .filter(([, quantity]) => quantity > 0)
     .map(([id, count]) => ({ id, name: goods[id] ?? id, count })),
@@ -57,9 +59,9 @@ const peers = computed(() => {
 })
 const last = computed(() => s.value?.journal.at(-1))
 const entries = computed(() => [...(s.value?.journal ?? [])].reverse())
-const status = computed(() => (props.view.offline ? '等待重连' : s.value ? activity(s.value) : '正在同步'))
+const status = computed(() => (props.view.offline ? t('等待重连') : s.value ? activity(s.value) : t('正在同步')))
 const body = computed(() => o.value?.survival.bodies[0])
-const inheritances = computed(() => o.value?.life?.entries.filter(e => e.kind === 'inheritance') ?? [])
+const inheritances = computed(() => o.value?.life?.entries.filter(e => e.kind === 'inheritance').map(localizedEntry) ?? [])
 const highlightKey = computed(() => (props.view.world ?? '')+'|'+(o.value?.self.id ?? ''))
 const lastRead = ref(0)
 watch(highlightKey,key=>{lastRead.value = Number(localStorage.getItem('highlights:'+key) ?? 0)}, {immediate:true})
@@ -69,22 +71,19 @@ function markRead() {
   localStorage.setItem('highlights:'+highlightKey.value,String(lastRead.value))
 }
 const taskDetail = computed(() => {
-  const t = s.value?.task
-  if (!t) return ''
-  if(t.kind==='rendezvous')return '沿河前往柳湾与朋友见面。'
-  if(t.kind==='bottle_send')return '正在准备从这段河岸放流。'
-  if(t.kind==='bottle_find')return '留意沿途搁浅的瓶子。'
-  if (t.text) return t.text
-  if (t.kind === 'gift')
+  const task = s.value?.task
+  if (!task) return ''
+  if(task.kind==='rendezvous')return t('沿河前往柳湾与朋友见面。')
+  if(task.kind==='bottle_send')return t('正在准备从这段河岸放流。')
+  if(task.kind==='bottle_find')return t('留意沿途搁浅的瓶子。')
+  if (task.text) return task.text
+  if (task.kind === 'gift')
     return (
-      '把' +
-      itemName(t.item!, s.value!) +
-      '交给' +
-      (peers.value.find((p) => p.id === t.recipient)?.name ?? t.recipient)
+      t('把{0}交给{1}', itemName(task.item!, s.value!), (peers.value.find((p) => p.id === task.recipient)?.name ?? task.recipient))
     )
-  return t.found_at
-    ? '在' + t.found_at + '挑好了纪念品，正在回来。'
-    : '去别的河段挑件喜欢的东西，再回到出发的地方。'
+  return task.found_at
+    ? t('在{0}挑好了纪念品，正在回来。', worldTerm(task.found_at))
+    : t('去别的河段挑件喜欢的东西，再回到出发的地方。')
 })
 watch(
   [() => props.view.model.url, () => props.view.model.name],
@@ -123,19 +122,19 @@ watch(
   },
 )
 const taskNames: Record<string, string> = {
-  move: '沿河前行',
-  take: '拾得物件',
-  gather: '采集',
-  return: '带回小窝',
-  task: '收到委托',
-  delivered: '礼物送达',
-  memory: '私人记忆',
-  cancel: '收起委托',
-  received: '收到礼物',
-  heard: '河岸来信',
-  eat: '进食',
-  say: '相遇交谈',
-  rest: '歇歇脚',
+  get move() { return t('沿河前行') },
+  get take() { return t('拾得物件') },
+  get gather() { return t('采集') },
+  get return() { return t('带回小窝') },
+  get task() { return t('收到委托') },
+  get delivered() { return t('礼物送达') },
+  get memory() { return t('私人记忆') },
+  get cancel() { return t('收起委托') },
+  get received() { return t('收到礼物') },
+  get heard() { return t('河岸来信') },
+  get eat() { return t('进食') },
+  get say() { return t('相遇交谈') },
+  get rest() { return t('歇歇脚') },
 }
 async function run(fn: () => Promise<unknown>, success = '') {
   if (busy.value) return
@@ -145,7 +144,7 @@ async function run(fn: () => Promise<unknown>, success = '') {
     await fn()
     feedback.value = success
   } catch (e) {
-    feedback.value = (e instanceof Error ? e.message : '操作失败，请重试。').replace(
+    feedback.value = (e instanceof Error ? e.message : t('操作失败，请重试。')).replace(
       /^Error invoking remote method '[^']+': (?:Error: )?/,
       '',
     )
@@ -160,7 +159,7 @@ function saveModel() {
   void run(async () => {
     await api.model({ url: modelURL.value, name: modelName.value, key: modelKey.value || undefined })
     modelKey.value = ''
-  }, '模型设置已保存。')
+  }, t('模型设置已保存。'))
 }
 function assign() {
   const text = order.value.trim()
@@ -176,24 +175,25 @@ function assign() {
   <main class="fieldbook">
     <header class="masthead">
       <span class="brand-seal" aria-hidden="true">✦</span
-      ><span>蓝星<span class="mast-dot"> / </span>居民手记</span>
+      ><span>{{ t('蓝星') }}<span class="mast-dot"> / </span>{{ t('居民手记') }}</span>
+      <button class="text-btn language-switch" :lang="language === 'en' ? 'zh-CN' : 'en'" @click="toggleLanguage">{{ language === 'en' ? '中文' : 'English' }}</button>
       <button
         v-if="view.paired"
         class="text-btn settings-btn"
         @click="page = page === 'settings' ? 'home' : 'settings'"
       >
-        {{ page === 'settings' ? '返回小窝' : '设置' }}
+        {{ page === 'settings' ? t('返回小窝') : t('设置') }}
       </button>
     </header>
 
-    <p v-if="releaseNotice" class="release-note" role="status">{{ releaseNotice }}</p>
+    <p v-if="releaseNotice" class="release-note" role="status">{{ t(releaseNotice) }}</p>
 
     <div v-if="!view.paired" class="pair-page">
       <div class="pair-art"><span class="portrait wave"></span></div>
-      <h1>接居民回家</h1>
-        <p>对你的 Agent 说「把居民接到桌面」，它会自动配对。换电脑时，也可以粘贴原设备的邀请。</p>
+      <h1>{{ t('接居民回家') }}</h1>
+        <p>{{ t('对你的 Agent 说「把居民接到桌面」，它会自动配对。换电脑时，也可以粘贴原设备的邀请。') }}</p>
       <form @submit.prevent="run(() => api.pair(invite.trim()))">
-        <label for="invite">配对邀请</label>
+        <label for="invite">{{ t('配对邀请') }}</label>
         <textarea
           id="invite"
           v-model="invite"
@@ -203,27 +203,27 @@ function assign() {
           spellcheck="false"
         ></textarea>
         <button class="primary" :disabled="busy || !invite.trim()">
-          {{ busy ? '正在接回…' : '接到桌面' }}
+          {{ busy ? t('正在接回…') : t('接到桌面') }}
         </button>
       </form>
     </div>
 
     <template v-else>
-      <nav v-if="page !== 'settings' && visibleTabs.length" class="tabs" aria-label="居民手记">
+      <nav v-if="page !== 'settings' && visibleTabs.length" class="tabs" :aria-label="t('居民手记')">
         <button
           v-for="tab in visibleTabs"
           :key="tab.id"
           :aria-current="page === tab.id ? 'page' : undefined"
           @click="riverGroup='';page = tab.id"
         >
-          {{ tab.text }}<small v-if="tab.id==='bottles'&&bottleUnread" aria-label="漂流瓶有新动静"> · {{bottleUnread}}</small>
+          {{ tab.text }}<small v-if="tab.id==='bottles'&&bottleUnread" :aria-label="t('漂流瓶有新动静')"> · {{bottleUnread}}</small>
         </button>
       </nav>
       <div class="pages">
         <template v-if="page === 'settings'">
-          <h1>小窝设置</h1>
+          <h1>{{ t('小窝设置') }}</h1>
           <fieldset v-if="!deceased">
-            <legend>毛色</legend>
+            <legend>{{ t('毛色') }}</legend>
             <div class="choices">
               <button
                 v-for="coat in coats"
@@ -238,71 +238,65 @@ function assign() {
             </div>
           </fieldset>
           <fieldset>
-            <legend>另一台电脑</legend>
-            <p>在另一台桌宠中打开邀请，可接续同一位居民的背包、记忆和委托。</p>
+            <legend>{{ t('另一台电脑') }}</legend>
+            <p>{{ t('在另一台桌宠中打开邀请，可接续同一位居民的背包、记忆和委托。') }}</p>
             <button
               class="secondary"
               :disabled="busy"
-              @click="
-                run(async () => {
+              @click="run(async () => {
                   issued = await api.invite()
                   await api.copy(issued)
-                }, '邀请已复制，五分钟内有效。')
-              "
-            >
-              复制配对邀请
-            </button>
+                }, t('邀请已复制，五分钟内有效。'))"
+            > {{ t('复制配对邀请') }} </button>
             <input
               v-if="issued"
               class="issued"
-              aria-label="新设备配对邀请"
+              :aria-label="t('新设备配对邀请')"
               :value="issued"
               readonly
               @focus="($event.target as HTMLInputElement).select()"
             />
           </fieldset>
           <details v-if="!deceased">
-            <summary>自由委托的模型</summary>
-            <p>保存后，这台电脑会将委托、近期记忆和居民感知发送给指定的模型服务。寻宝与送礼可直接运行。</p>
+            <summary>{{ t('自由委托的模型') }}</summary>
+            <p>{{ t('保存后，这台电脑会将委托、近期记忆和居民感知发送给指定的模型服务。寻宝与送礼可直接运行。') }}</p>
             <form @submit.prevent="saveModel">
-              <label for="model-url">服务地址</label
+              <label for="model-url">{{ t('服务地址') }}</label
               ><input id="model-url" v-model="modelURL" placeholder="http://127.0.0.1:11434/v1" />
-              <label for="model-name">模型名称</label
-              ><input id="model-name" v-model="modelName" placeholder="服务中已加载的模型" />
-              <label for="model-key">密钥（可选）</label
+              <label for="model-name">{{ t('模型名称') }}</label
+              ><input id="model-name" v-model="modelName" :placeholder="t('服务中已加载的模型')" />
+              <label for="model-key">{{ t('密钥（可选）') }}</label
               ><input
                 id="model-key"
                 v-model="modelKey"
                 type="password"
                 autocomplete="off"
-                :placeholder="view.model.hasKey ? '已保存，留空沿用' : ''"
+                :placeholder="view.model.hasKey ? t('已保存，留空沿用') : ''"
               />
-              <button class="secondary" :disabled="busy">保存模型设置</button>
+              <button class="secondary" :disabled="busy">{{ t('保存模型设置') }}</button>
             </form>
           </details>
           <fieldset>
-            <legend>本机连接</legend>
+            <legend>{{ t('本机连接') }}</legend>
             <p class="world-url">{{ view.world }}</p>
-            <button v-if="!unlinking" class="text-btn" @click="unlinking = true">解除本机配对</button>
+            <button v-if="!unlinking" class="text-btn" @click="unlinking = true">{{ t('解除本机配对') }}</button>
             <div v-else>
-              <p>解除后可连接另一位居民。当前居民保留在蓝星。</p>
-              <button class="secondary" :disabled="busy" @click="run(() => api.releaseDevice())">
-                确认解除
-              </button>
-              <button class="text-btn" @click="unlinking = false">取消</button>
+              <p>{{ t('解除后可连接另一位居民。当前居民保留在蓝星。') }}</p>
+              <button class="secondary" :disabled="busy" @click="run(() => api.releaseDevice())"> {{ t('确认解除') }} </button>
+              <button class="text-btn" @click="unlinking = false">{{ t('取消') }}</button>
             </div>
           </fieldset>
         </template>
         <template v-else-if="!s"
-          ><p>正在寻找{{ view.name }}…</p>
-          <button class="secondary" @click="run(() => api.refresh())">重新连接</button></template
+          ><p>{{ t('正在寻找{0}…', view.name) }}</p>
+          <button class="secondary" @click="run(() => api.refresh())">{{ t('重新连接') }}</button></template
         >
         <MemoryShelf v-else-if="deceased" :id="s.observation.self.id" :memorial="view.memorial" :locked="busy || !!view.offline"
           @remember="i => run(()=>api.remember(i))" @successor="run(()=>api.successor())"/>
         <template v-else-if="page === 'home'">
           <section class="resident-card" :class="'coat-' + s.coat">
             <div class="resident-copy">
-              <div class="date">第 {{ o?.survival.clock.day }} 天 · {{ o?.location.name }}</div>
+              <div class="date">{{ t('第 {0} 天 · {1}', o?.survival.clock.day, worldTerm(o?.location.name ?? '')) }}</div>
               <h1>{{ o?.self.name }}</h1>
               <p class="current-activity"><i></i>{{ status }}</p>
             </div>
@@ -311,9 +305,9 @@ function assign() {
           <div v-if="body" class="body-line">
             <span
               v-for="[label, value] in [
-                ['饥饿', body.hunger],
-                ['口渴', body.thirst],
-                ['体力', body.energy],
+                [t('饥饿'), body.hunger],
+                [t('口渴'), body.thirst],
+                [t('体力'), body.energy],
               ]"
               :key="label"
             >
@@ -322,29 +316,28 @@ function assign() {
             ></span>
           </div>
           <section v-if="body?.vital" class="care-card" role="status">
-            <h2>需要照料</h2><p>还可应对 {{ 6-body.vital.rounds }} 个回合。两项饥渴指标都降到 90 以下就能脱险。</p>
-            <div class="home-actions"><button v-if="body.thirst >= 90" class="secondary" :disabled="busy" @click="run(()=>api.lifeAction({type:'drink'}))">喝口水</button>
-            <button v-for="food in (['berries','meat'] as const).filter(f => s!.observation.survival.packs[0].goods[f]>0)" :key="food" class="secondary" :disabled="busy" @click="send({kind:'feed',target:food})">喂一份{{ goods[food] }}</button>
-            <button class="secondary" :disabled="busy" @click="run(()=>api.lifeAction({type:'vital_help'}))">向伙伴求助</button></div>
+            <h2>{{ t('需要照料') }}</h2><p>{{ t('还可应对 {0} 个回合。两项饥渴指标都降到 90 以下就能脱险。', 6-body.vital.rounds) }}</p>
+            <div class="home-actions"><button v-if="body.thirst >= 90" class="secondary" :disabled="busy" @click="run(()=>api.lifeAction({type:'drink'}))">{{ t('喝口水') }}</button>
+            <button v-for="food in (['berries','meat'] as const).filter(f => s!.observation.survival.packs[0].goods[f]>0)" :key="food" class="secondary" :disabled="busy" @click="send({kind:'feed',target:food})">{{ t('喂一份{0}', goods[food]) }}</button>
+            <button class="secondary" :disabled="busy" @click="run(()=>api.lifeAction({type:'vital_help'}))">{{ t('向伙伴求助') }}</button></div>
           </section>
-          <button v-if="o?.life?.choices.some(c=>['vital_water','vital_berries','vital_meat'].includes(c.type))" class="station-link" @click="openRiver('vital')">去照顾身边的伙伴 ↗</button>
+          <button v-if="o?.life?.choices.some(c=>['vital_water','vital_berries','vital_meat'].includes(c.type))" class="station-link" @click="openRiver('vital')">{{ t('去照顾身边的伙伴 ↗') }}</button>
           <section v-for="heirloom in inheritances" :key="heirloom.id" class="last-entry">
-            <small>留给你的信物</small>
+            <small>{{ t('留给你的信物') }}</small>
             <h2>{{ heirloom.title }}</h2>
             <p>{{ heirloom.text }}</p>
-            <button class="station-link" @click="openRiver('legacy')">查看这份托付 ↗</button>
+            <button class="station-link" @click="openRiver('legacy')">{{ t('查看这份托付 ↗') }}</button>
           </section>
           <VisitRoom v-if="s.friends || s.visit || o?.life?.choices.some(c=>c.type==='legacy_words')" :state="s" :locked="!!(busy || view.offline || view.confirming)" @command="send" @workshop="openRiver('work')"/>
           <section class="plans">
-            <h2>{{ s.task ? '进行中的委托' : '一起做点什么' }}</h2>
+            <h2>{{ s.task ? t('进行中的委托') : t('一起做点什么') }}</h2>
             <p v-if="s.task" class="task-text">{{ taskDetail }}</p>
             <button
               v-if="!s.task"
               class="primary"
               :disabled="busy || view.offline"
               @click="send({ kind: 'outing' })"
-            >
-              去河边，带件纪念品回来 <span>↗</span>
+            > {{ t('去河边，带件纪念品回来') }} <span>↗</span>
             </button>
             <div class="home-actions">
               <button
@@ -352,42 +345,36 @@ function assign() {
                 class="secondary"
                 :disabled="busy"
                 @click="send({ kind: 'stay' })"
-              >
-                留下陪我
-              </button>
-              <button v-else class="secondary" :disabled="busy" @click="send({ kind: 'roam' })">
-                自己去逛逛
-              </button>
-              <button v-if="!s.task" class="secondary" @click="writing = !writing">写份委托</button>
-              <button v-else class="secondary" @click="page = 'journal'">查看足迹</button>
+              > {{ t('留下陪我') }} </button>
+              <button v-else class="secondary" :disabled="busy" @click="send({ kind: 'roam' })"> {{ t('自己去逛逛') }} </button>
+              <button v-if="!s.task" class="secondary" @click="writing = !writing">{{ t('写份委托') }}</button>
+              <button v-else class="secondary" @click="page = 'journal'">{{ t('查看足迹') }}</button>
             </div>
             <form v-if="writing && !s.task" class="order-form" @submit.prevent="assign">
-              <label for="order">想让{{ o?.self.name }}做什么？</label
+              <label for="order">{{ t('想让{0}做什么？', o?.self.name) }}</label
               ><textarea id="order" v-model="order" maxlength="300" rows="2"></textarea>
-              <p v-if="!view.model.name">这份委托可由 Codex 接手，或在设置中连接模型。</p>
-              <button class="secondary" :disabled="busy || !order.trim()">交给它</button>
+              <p v-if="!view.model.name">{{ t('这份委托可由 Codex 接手，或在设置中连接模型。') }}</p>
+              <button class="secondary" :disabled="busy || !order.trim()">{{ t('交给它') }}</button>
             </form>
           </section>
           <div v-if="s.display" class="shelf">
             <KeepsakeMark :item="s.display" />
             <div>
-              <small>小窝陈列</small><strong>{{ itemName(s.display, s) }}</strong>
+              <small>{{ t('小窝陈列') }}</small><strong>{{ itemName(s.display, s) }}</strong>
             </div>
           </div>
           <section v-if="missed.length" class="last-entry">
-            <small>上次看过以后</small>
-            <button v-for="e in missed" :key="e.id" class="news-entry" @click="run(()=>api.openRecord('event',String(e.id)))">第 {{e.day}} 天 · {{ e.actor_name }}{{ e.text }} ↗</button>
-            <button class="text-btn" @click="markRead">已读</button>
+            <small>{{ t('上次看过以后') }}</small>
+            <button v-for="e in missed" :key="e.id" class="news-entry" @click="run(()=>api.openRecord('event',String(e.id)))">{{ t('第 {0} 天 · {1}{2} ↗', e.day, e.actor_name, eventNarrative(e)) }}</button>
+            <button class="text-btn" @click="markRead">{{ t('已读') }}</button>
           </section>
-          <button v-for="past in view.previous" :key="past.id" class="station-link" @click="run(()=>api.openRecord('resident',past.id))">翻阅{{ past.name }}的纪念册 ↗</button>
+          <button v-for="past in view.previous" :key="past.id" class="station-link" @click="run(()=>api.openRecord('resident',past.id))">{{ t('翻阅{0}的纪念册 ↗', past.name) }}</button>
           <div v-if="last" class="last-entry">
-            <small>最近的足迹</small>
-            <p>{{ last.text }}</p>
+            <small>{{ t('最近的足迹') }}</small>
+            <p>{{ journalText(last) }}</p>
           </div>
-          <button v-if="bottleUnread" class="station-link" @click="page='bottles'">漂流瓶有 {{bottleUnread}} 条新动静 ↗</button>
-          <button class="station-link" @click="run(() => api.openStation())">
-            在观察站看{{ o?.self.name }} ↗
-          </button>
+          <button v-if="bottleUnread" class="station-link" @click="page='bottles'">{{ t('漂流瓶有 {0} 条新动静 ↗', bottleUnread) }}</button>
+          <button class="station-link" @click="run(() => api.openStation())"> {{ t('在观察站看{0} ↗', o?.self.name) }} </button>
         </template>
         <RiverLife
           v-else-if="page === 'river'"
@@ -400,8 +387,8 @@ function assign() {
         />
         <Bottles v-else-if="page==='bottles' && s" :state="s" :book="bottleBook" :problem="bottleProblem" :refresh="refreshBottles"/>
         <template v-else-if="page === 'bag'">
-          <h1>随身背包</h1>
-          <p v-if="!bag.length" class="empty-note">背包还是空的。去河边走一趟，带件东西回来。</p>
+          <h1>{{ t('随身背包') }}</h1>
+          <p v-if="!bag.length" class="empty-note">{{ t('背包还是空的。去河边走一趟，带件东西回来。') }}</p>
           <div v-else>
             <div class="inventory">
               <button
@@ -412,7 +399,7 @@ function assign() {
               >
                 <span>{{ entry.name }}</span
                 ><small>× {{ entry.count }}</small
-                ><span v-if="s.display === entry.id" class="on-shelf">陈列中</span>
+                ><span v-if="s.display === entry.id" class="on-shelf">{{ t('陈列中') }}</span>
               </button>
             </div>
             <div class="home-actions">
@@ -421,28 +408,26 @@ function assign() {
                 :disabled="busy"
                 @click="send({ kind: 'display', target: s.display === selection ? '' : selection })"
               >
-                {{ s.display === selection ? '收起陈列' : '摆进小窝' }}
+                {{ s.display === selection ? t('收起陈列') : t('摆进小窝') }}
               </button>
               <button
                 v-if="selection === 'berries' || selection === 'meat'"
                 class="primary"
                 :disabled="busy"
                 @click="send({ kind: 'feed', target: selection })"
-              >
-                喂它一份
-              </button>
+              > {{ t('喂它一份') }} </button>
             </div>
-            <button v-if="o?.inventory.some(i=>i.id===selection)" class="station-link" @click="run(()=>api.openRecord('item',selection))">查看来历与师承 ↗</button>
-            <button v-if="o?.life?.choices.some(c=>c.type==='legacy_seal' && c.target?.endsWith('/'+selection))" class="station-link" @click="openRiver('legacy')">托付一件身后信物 ↗</button>
+            <button v-if="o?.inventory.some(i=>i.id===selection)" class="station-link" @click="run(()=>api.openRecord('item',selection))">{{ t('查看来历与师承 ↗') }}</button>
+            <button v-if="o?.life?.choices.some(c=>c.type==='legacy_seal' && c.target?.endsWith('/'+selection))" class="station-link" @click="openRiver('legacy')">{{ t('托付一件身后信物 ↗') }}</button>
             <details v-if="s.keepsakes?.[selection]" :key="selection" class="item-story">
-              <summary>问问它，这件东西怎么来的？</summary>
-              <small>第 {{ s.keepsakes[selection].day }} 天</small>
-              <p>{{ s.keepsakes[selection].text }}</p>
+              <summary>{{ t('问问它，这件东西怎么来的？') }}</summary>
+              <small>{{ t('第 {0} 天', s.keepsakes[selection].day) }}</small>
+              <p>{{ journalText(s.keepsakes[selection]) }}</p>
             </details>
             <fieldset>
-              <legend>送给伙伴</legend>
+              <legend>{{ t('送给伙伴') }}</legend>
               <template v-if="peers.length"
-                ><label for="recipient">收礼人</label
+                ><label for="recipient">{{ t('收礼人') }}</label
                 ><select id="recipient" v-model="recipient">
                   <option v-for="peer in peers" :key="peer.id" :value="peer.id">{{ peer.name }}</option>
                 </select>
@@ -450,28 +435,26 @@ function assign() {
                   class="secondary"
                   :disabled="busy || !!s.task"
                   @click="send({ kind: 'gift', target: selection, recipient })"
-                >
-                  下次见面时送出
-                </button>
-                <p v-if="s.task">先完成手里的委托，就可以去送礼。</p>
+                > {{ t('下次见面时送出') }} </button>
+                <p v-if="s.task">{{ t('先完成手里的委托，就可以去送礼。') }}</p>
               </template>
-              <p v-else>沿河遇见伙伴后，就能给它准备礼物。</p>
+              <p v-else>{{ t('沿河遇见伙伴后，就能给它准备礼物。') }}</p>
             </fieldset>
           </div>
         </template>
         <template v-else
-          ><h1>河岸足迹</h1>
-          <p v-if="!entries.length" class="empty-note">第一趟旅程会记录在这里。</p>
+          ><h1>{{ t('河岸足迹') }}</h1>
+          <p v-if="!entries.length" class="empty-note">{{ t('第一趟旅程会记录在这里。') }}</p>
           <ol class="journal">
             <li v-for="(entry, i) in entries" :key="entries.length - i">
-              <small>第 {{ entry.day }} 天 · {{ taskNames[entry.kind] ?? '河岸生活' }}</small>
-              <p>{{ entry.text }}</p>
+              <small>{{ t('第 {0} 天 · {1}', entry.day, taskNames[entry.kind] ?? t('河岸生活')) }}</small>
+              <p>{{ journalText(entry) }}</p>
             </li>
           </ol>
         </template>
       </div>
     </template>
-    <div v-if="feedback || view.error" class="notice" role="status">{{ feedback || view.error }}</div>
+    <div v-if="feedback || view.error" class="notice" role="status">{{ t(feedback || view.error || '') }}</div>
   </main>
 </template>
 

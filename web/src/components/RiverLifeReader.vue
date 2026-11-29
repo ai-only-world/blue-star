@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { spokenLanguage } from '@blue-star/i18n/voice'
+import { localizedEntry } from '@blue-star/i18n/world'
+import { t } from '@blue-star/i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { WorldAPIError, type LifeEntry } from '@blue-star/world-sdk'
 import { client, type Location, type Resident } from '../world'
@@ -19,9 +22,10 @@ const pinned = shallowRef(new Map<string, LifeEntry>())
 const status = ref<'loading' | 'ready' | 'failed'>('loading')
 const sourceStatus = ref('')
 const retrySource = ref('')
-const { voice, playing, failed: audioError, stop, toggle } = useRiverVoice()
+const { voiceFor, playing, failed: audioError, stop, toggle } = useRiverVoice()
 watch(playing, id => emit('narrating', Boolean(id)), { flush: 'sync' })
-const all = computed(() => [...new Map([...pinned.value, ...latest.value.map(e => [e.id, e] as const)]).values()])
+const originals = computed(() => new Map([...pinned.value, ...latest.value.map(e => [e.id, e] as const)]))
+const all = computed(() => [...originals.value.values()].map(localizedEntry))
 const byId = computed(() => new Map(all.value.map(e => [e.id, e])))
 const threads = computed(() => lifeThreads(all.value, filter.value ? [filter.value] : shelf.value.kinds))
 const opened = computed(() => active.value ? threads.value.find(group => group.nodes.some(n => n.entry.id === active.value)) : undefined)
@@ -38,7 +42,7 @@ let initialEntry = props.initialEntry
 let chooseFirstShelf = !props.initialEntry
 
 function metadata(entry: LifeEntry) {
-  return [kindLabels[entry.kind], entry.day ? `第 ${entry.day} 天` : '', place(entry.place)].filter(Boolean).join(' · ')
+  return [kindLabels[entry.kind], entry.day ? t('第 {0} 天', entry.day) : '', place(entry.place)].filter(Boolean).join(' · ')
 }
 function cancelSource() {
   sourceRequest?.abort()
@@ -77,7 +81,7 @@ async function viewEntry(id: string) {
   if (!entry && /^[A-Za-z0-9._-]{1,80}$/.test(id)) {
     const req = new AbortController()
     sourceRequest = req
-    sourceStatus.value = '正在查阅来源…'
+    sourceStatus.value = t('正在查阅来源…')
     const timeout = window.setTimeout(() => req.abort(), 10000)
     try {
       const source = await client.lifeSource(id, req.signal)
@@ -88,7 +92,7 @@ async function viewEntry(id: string) {
     } catch (error) {
       if (sourceRequest === req) {
         const missing = error instanceof WorldAPIError && error.status === 404
-        sourceStatus.value = missing ? '没有找到这条公开记录。' : '暂时无法查阅这条公开记录。'
+        sourceStatus.value = missing ? t('没有找到这条公开记录。') : t('暂时无法查阅这条公开记录。')
         retrySource.value = missing ? '' : id
       }
       return
@@ -97,7 +101,7 @@ async function viewEntry(id: string) {
       if (sourceRequest === req) sourceRequest = undefined
     }
   }
-  if (!entry) { sourceStatus.value = '这条记录尚未公开。'; return }
+  if (!entry) { sourceStatus.value = t('这条记录尚未公开。'); return }
   const currentThread = threads.value.find(group => group.nodes.some(n => n.entry.id === id))
   if (!currentThread) {
     shelf.value = shelfOf(entry.kind) ?? shelf.value
@@ -116,7 +120,7 @@ async function refresh() {
     if (request !== req) return
     if (opened.value) {
       const keep = new Map(pinned.value)
-      for (const { entry } of opened.value.nodes) keep.set(entry.id, entry)
+      for (const { entry } of opened.value.nodes) keep.set(entry.id, originals.value.get(entry.id)!)
       pinned.value = keep
     }
     latest.value = next.entries
@@ -157,70 +161,69 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <dialog ref="dialog" class="life-book" aria-label="河岸生活" @close="emit('close')" @click.self="dialog?.close()">
+  <dialog ref="dialog" class="life-book" :aria-label="t('河岸生活')" @close="emit('close')" @click.self="dialog?.close()">
     <div class="life-spread">
       <aside class="life-sidebar">
-        <header><HudIcon name="river"/><h2>河岸生活</h2></header>
-        <nav class="life-navigation" aria-label="河岸生活栏目">
+        <header><HudIcon name="river"/><h2>{{ t('河岸生活') }}</h2></header>
+        <nav class="life-navigation" :aria-label="t('河岸生活栏目')">
           <button v-for="s in shelves" :key="s.id" :aria-current="shelf.id === s.id ? 'page' : undefined" @click="selectShelf(s)">
             <HudIcon :name="s.icon"/>{{ s.name }}
           </button>
         </nav>
-        <label class="mobile-shelves">栏目
-          <select :value="shelf.id" @change="selectShelf(shelves.find(s => s.id === ($event.target as HTMLSelectElement).value)!)">
+        <label class="mobile-shelves">{{ t('栏目') }} <select :value="shelf.id" @change="selectShelf(shelves.find(s => s.id === ($event.target as HTMLSelectElement).value)!)">
             <option v-for="s in shelves" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
         </label>
-        <p v-if="day" class="life-dateline"><i class="mode-dot"/> 蓝星第 {{ day }} 天</p>
+        <p v-if="day" class="life-dateline"><i class="mode-dot"/> {{ t('蓝星第 {0} 天', day) }}</p>
       </aside>
-      <button class="life-close" aria-label="关闭河岸生活" autofocus @click="dialog?.close()"><HudIcon name="close"/></button>
+      <button class="life-close" :aria-label="t('关闭河岸生活')" autofocus @click="dialog?.close()"><HudIcon name="close"/></button>
       <section ref="paper" class="life-paper" :aria-label="shelf.name">
         <div v-if="opened" class="life-crumb">
           <button @click="viewIndex"><HudIcon name="back"/>{{ shelf.name }}</button>
         </div>
         <header v-else class="life-head"><h3>{{ shelf.name }}</h3></header>
-        <p v-if="sourceStatus" class="life-status" role="status">{{ sourceStatus }} <button v-if="retrySource" class="life-link" @click="viewEntry(retrySource)">重试</button></p>
+        <p v-if="sourceStatus" class="life-status" role="status">{{ sourceStatus }} <button v-if="retrySource" class="life-link" @click="viewEntry(retrySource)">{{ t('重试') }}</button></p>
         <TimelineComparison v-if="shelf.id === 'forks'" :locations="locations" :residents="residents"/>
         <template v-else>
-          <p v-if="status === 'failed'" class="life-status" role="status">河岸见闻暂时无法读取。<button class="life-link" @click="refresh">重试</button></p>
-          <p v-if="status === 'loading'" class="life-status" role="status">正在翻阅河岸见闻…</p>
+          <p v-if="status === 'failed'" class="life-status" role="status">{{ t('河岸见闻暂时无法读取。') }}<button class="life-link" @click="refresh">{{ t('重试') }}</button></p>
+          <p v-if="status === 'loading'" class="life-status" role="status">{{ t('正在翻阅河岸见闻…') }}</p>
           <template v-if="opened && lead">
             <article class="life-reading" :aria-label="lead.title">
               <div :data-entry="lead.id" tabindex="-1" class="life-lead">
                 <div class="life-meta">{{ metadata(lead) }}</div>
                 <h3>{{ lead.title }}</h3>
                 <div v-if="lead.kind === 'radio' || lead.kind === 'song'" class="life-listen">
-                  <button v-if="voice" @click="toggle(lead)"><HudIcon :name="playing === lead.id ? 'pause' : 'play'"/>{{ playing === lead.id ? '停止收听' : lead.kind === 'radio' ? '收听本期' : '听这一版唱词' }}</button>
-                  <small v-else role="status">此设备暂无本地中文语音，可阅读{{ lead.kind === 'radio' ? '播音稿' : '唱词' }}。</small>
-                  <small v-if="audioError === lead.id" role="status">朗读中断，可重新收听。</small>
+                  <button v-if="voiceFor(lead)" @click="toggle(lead)"><HudIcon :name="playing === lead.id ? 'pause' : 'play'"/>{{ playing === lead.id ? t('停止收听') : lead.kind === 'radio' ? t('收听本期') : t('听这一版唱词') }}</button>
+                  <small v-else role="status">{{ t(spokenLanguage(lead.text) === 'en' ? '此设备暂无本地英语语音，可阅读{0}。' : '此设备暂无本地中文语音，可阅读{0}。', lead.kind === 'radio' ? t('播音稿') : t('唱词')) }}</small>
+                  <small v-if="audioError === lead.id" role="status">{{ t('朗读中断，可重新收听。') }}</small>
                 </div>
                 <p :class="{ 'oral-text': ['song','rumor'].includes(lead.kind) }">{{ lead.text }}</p>
                 <div class="life-context">
-                  <button v-if="lead.kind === 'craft'" @click="emit('item', lead.id)">物件来历与师承 ↗</button>
+                  <button v-if="lead.kind === 'craft'" @click="emit('item', lead.id)">{{ t('物件来历与师承 ↗') }}</button>
                   <button v-if="lead.actor" @click="emit('resident',lead.actor)"><HudIcon name="people"/>{{ person(lead.actor) }}</button>
                   <button v-if="lead.place" @click="emit('place',lead.place)"><HudIcon name="pin"/>{{ place(lead.place) }}</button>
                 </div>
                 <div v-if="lead.related || (lead.parent && lead.kind !== 'radio') || (lead.parent && !byId.has(lead.parent))" class="life-citations">
-                  <button v-if="lead.parent" @click="viewEntry(lead.parent)">上一步 · {{ byId.get(lead.parent)?.title ?? '查阅来源' }}</button>
-                  <button v-if="lead.related" @click="viewEntry(lead.related)">{{ lead.kind === 'radio' ? '第二段采访' : '相关来源' }} · {{ byId.get(lead.related)?.title ?? '查阅原文' }}</button>
+                  <button v-if="lead.parent" @click="viewEntry(lead.parent)">{{ t('上一步 · {0}', byId.get(lead.parent)?.title ?? t('查阅来源')) }}</button>
+                  <button v-if="lead.related" @click="viewEntry(lead.related)">{{ lead.kind === 'radio' ? t('第二段采访') : t('相关来源') }} · {{ byId.get(lead.related)?.title ?? t('查阅原文') }}</button>
                 </div>
               </div>
               <template v-if="nodes.length">
-                <h4 class="life-section-title">{{ lead.kind === 'radio' ? '采访现场' : memoryPair ? '同一件事，各自的记忆' : shelf.id === 'voices' ? '讲述与来处' : '相关记录' }}</h4>
+                <h4 class="life-section-title">{{ lead.kind === 'radio' ? t('采访现场') : memoryPair ? t('同一件事，各自的记忆') : shelf.id === 'voices' ? t('讲述与来处') : t('相关记录') }}</h4>
                 <ol class="life-sequence" :class="{ 'life-accounts': memoryPair }">
                   <li v-for="{ entry, depth } in nodes" :key="entry.id" :data-entry="entry.id" tabindex="-1" :style="{ '--depth': Math.min(depth, 3) }" :class="{ 'life-account': entry.kind === 'story' && entry.parent === lead.id }">
-                    <div class="life-node-head"><h5>{{ entry.title }}</h5><small v-if="entry.day">第 {{ entry.day }} 天</small></div>
+                    <div class="life-node-head"><h5>{{ entry.title }}</h5><small v-if="entry.day">{{ t('第 {0} 天', entry.day) }}</small></div>
                     <p :class="{ 'oral-text': ['story','song','rumor','interview'].includes(entry.kind) }">{{ entry.text }}</p>
                     <div class="life-context">
-                      <button v-if="entry.kind === 'craft'" @click="emit('item', entry.id)">物件来历与师承 ↗</button>
-                      <button v-if="entry.kind === 'song' && voice" @click="toggle(entry)"><HudIcon :name="playing === entry.id ? 'pause' : 'play'"/>{{ playing === entry.id ? '停止收听' : '听这一版唱词' }}</button>
-                      <small v-if="audioError === entry.id" role="status">朗读中断，可重新收听。</small>
+                      <button v-if="entry.kind === 'craft'" @click="emit('item', entry.id)">{{ t('物件来历与师承 ↗') }}</button>
+                      <button v-if="entry.kind === 'song' && voiceFor(entry)" @click="toggle(entry)"><HudIcon :name="playing === entry.id ? 'pause' : 'play'"/>{{ playing === entry.id ? t('停止收听') : t('听这一版唱词') }}</button>
+                      <small v-if="audioError === entry.id" role="status">{{ t('朗读中断，可重新收听。') }}</small>
                       <button v-if="entry.actor" @click="emit('resident',entry.actor)"><HudIcon name="people"/>{{ person(entry.actor) }}</button>
-                      <button v-if="entry.place" :aria-label="'前往'+place(entry.place)" @click="emit('place',entry.place)"><HudIcon name="pin"/>{{ place(entry.place) }}</button>
+                      <button v-if="entry.place" :aria-label="t('前往{0}', place(entry.place))" @click="emit('place',entry.place)"><HudIcon name="pin"/>{{ place(entry.place) }}</button>
                     </div>
                     <div class="life-citations">
-                      <button v-if="entry.parent" @click="viewEntry(entry.parent)">来源 · {{ byId.get(entry.parent)?.title ?? '查阅上一条' }}</button>
-                      <button v-if="entry.related" @click="viewEntry(entry.related)">此前的记录 · {{ byId.get(entry.related)?.title ?? '查阅原文' }}</button>
+                      <button v-if="entry.parent" @click="viewEntry(entry.parent)">{{ t('来源 · {0}', byId.get(entry.parent)?.title ?? t('查阅上一条')) }}</button>
+                      <button v-if="entry.related" @click="viewEntry(entry.related)">{{ t('此前的记录 · {0}', byId.get(entry.related)?.title ?? t('查阅原文')) }}</button>
                     </div>
                   </li>
                 </ol>
@@ -228,11 +231,10 @@ onBeforeUnmount(() => {
             </article>
           </template>
           <template v-else-if="status !== 'loading'">
-            <label class="life-filter">查看
-              <select v-model="filter" aria-label="按玩法筛选"><option value="">本栏全部</option><option v-for="kind in shelf.kinds" :key="kind" :value="kind">{{ kindLabels[kind] }}</option></select>
+            <label class="life-filter">{{ t('查看') }} <select v-model="filter" :aria-label="t('按玩法筛选')"><option value="">{{ t('本栏全部') }}</option><option v-for="kind in shelf.kinds" :key="kind" :value="kind">{{ kindLabels[kind] }}</option></select>
             </label>
             <p v-if="!threads.length && status === 'ready'" class="life-status">
-              {{ filter ? '目前还没有公开的' + kindLabels[filter] + '记录。' : shelf.empty }}
+              {{ filter ? t('目前还没有公开的{0}记录。', kindLabels[filter]) : shelf.empty }}
             </p>
             <ol class="life-contents">
               <li v-for="group in threads" :key="group.root.id">
@@ -240,7 +242,7 @@ onBeforeUnmount(() => {
                   <span class="life-meta">{{ metadata(group.lead) }}</span>
                   <strong>{{ group.lead.title }}</strong>
                   <span class="life-excerpt">{{ group.lead.text }}</span>
-                  <span v-if="group.nodes.length > 1" class="life-group-size">{{ group.nodes.length }} 条相关记录</span>
+                  <span v-if="group.nodes.length > 1" class="life-group-size">{{ t('{0} 条相关记录', group.nodes.length) }}</span>
                   <HudIcon name="arrow"/>
                 </button>
               </li>

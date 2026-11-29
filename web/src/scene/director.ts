@@ -1,3 +1,5 @@
+import { watchEffect } from 'vue'
+import { t } from '@blue-star/i18n'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { createTerrain, groundHeight, sitePoint, travelPoint } from './terrain'
@@ -102,6 +104,8 @@ export class ValleyDirector {
     restored: () => void
   }
 
+  private stopLabelWatch: () => void
+
   constructor(
     private host: HTMLElement,
     callbacks: ValleyDirector['callbacks'],
@@ -119,7 +123,9 @@ export class ValleyDirector {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     const canvas = this.renderer.domElement
-    canvas.setAttribute('aria-label', '可旋转和缩放的三维河谷')
+    this.stopLabelWatch = watchEffect(() => {
+      canvas.setAttribute('aria-label', t('可旋转和缩放的三维河谷'))
+    })
     this.host.append(canvas)
     this.scene.background = new THREE.Color(0xcad4c7)
     this.scene.fog = new THREE.Fog(0xb5cecc, 45, 154)
@@ -574,6 +580,7 @@ export class ValleyDirector {
     this.callbacks.anchors(points)
   }
   dispose() {
+    this.stopLabelWatch()
     this.ended = true
     this.renderer.setAnimationLoop(null)
     this.resize.disconnect()

@@ -34,3 +34,19 @@ CREATE TABLE IF NOT EXISTS endorsements (
     resident_id TEXT NOT NULL REFERENCES residents(id),
     PRIMARY KEY(agreement_id,resident_id)
 );
+
+CREATE TABLE IF NOT EXISTS ford_posts (
+    tribe TEXT PRIMARY KEY REFERENCES tribes(id),
+    point_lane INTEGER NOT NULL DEFAULT 0,
+    gate_lane INTEGER NOT NULL DEFAULT 1,
+    shared INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ford_wars (
+    id TEXT PRIMARY KEY,
+    host TEXT NOT NULL REFERENCES tribes(id),
+    guest TEXT NOT NULL REFERENCES tribes(id),
+    phase TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    settled_event INTEGER NOT NULL DEFAULT 0
+);

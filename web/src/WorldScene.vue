@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@blue-star/i18n'
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import type { Location, Resident, WorldItem, WorldEvent, Snapshot } from '@blue-star/world-sdk'
@@ -18,8 +19,8 @@ const props = defineProps<{
   paused?: boolean
 }>()
 const activityNames: Record<string,string> = {
-  gather:'采集', hunt:'狩猎', eat:'进食', drink:'饮水', rest:'休息', craft:'编织',
-  give:'交付', build:'搭建', deposit:'存入', withdraw:'取出',
+  get gather() { return t('采集') }, get hunt() { return t('狩猎') }, get eat() { return t('进食') }, get drink() { return t('饮水') }, get rest() { return t('休息') }, get craft() { return t('编织') },
+  get give() { return t('交付') }, get build() { return t('搭建') }, get deposit() { return t('存入') }, get withdraw() { return t('取出') },
 }
 const emit = defineEmits<{
   'select-resident': [id: string]
@@ -125,7 +126,7 @@ onMounted(async () => {
     if (!stopped) emit('ready')
   } catch (error) {
     if (!stopped) {
-      console.error('无法加载河谷场景', error)
+      console.error(t('无法加载河谷场景'), error)
       director?.dispose()
       director = undefined
       emit('unavailable')
@@ -149,7 +150,7 @@ onBeforeUnmount(() => {
         type="button"
         class="actor-marker"
         :class="{ chosen: r.id === selectedResidentId }"
-        :aria-label="'观察居民' + r.name"
+        :aria-label="t('观察居民{0}', r.name)"
         @click="emit('select-resident', r.id)"
       >
         <i aria-hidden="true"></i>{{ r.name }}<small v-if="event?.actor_id === r.id && activityNames[event.type]">{{ activityNames[event.type] }}</small>
@@ -162,7 +163,7 @@ onBeforeUnmount(() => {
         type="button"
         class="site-marker"
         :class="{ chosen: place.id === selectedLocationId }"
-        :aria-label="'观察地点' + place.name"
+        :aria-label="t('观察地点{0}', place.name)"
         @click="emit('select-location', place.id)"
       >
         <i aria-hidden="true"></i>{{ place.name }}
